@@ -127,6 +127,11 @@ fun SettingsScreen(
     onToggleAudioNormalization: (Boolean) -> Unit = {},
     isSmartAutoplayEnabled: Boolean = true,
     onToggleSmartAutoplay: (Boolean) -> Unit = {},
+    isPersonalizationEnabled: Boolean = true,
+    onTogglePersonalization: (Boolean) -> Unit = {},
+    explorationRatePct: Int = 30,
+    onExplorationRateChange: (Int) -> Unit = {},
+    recommendationMetrics: com.example.core.recommendation.RecommendationQualityMetrics = com.example.core.recommendation.RecommendationQualityMetrics(),
     userName: String = "Ritik Kumar",
     userAvatar: String = "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=200&auto=format&fit=crop&q=80",
     onUpdateProfile: (String, String) -> Unit = { _, _ -> },
@@ -1046,6 +1051,115 @@ fun SettingsScreen(
 
             item {
                 SettingsSectionHeader("DATA & PRIVACY")
+            }
+
+            item {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp)),
+                    color = colors.surface
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 14.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.GraphicEq,
+                                contentDescription = null,
+                                tint = if (isPersonalizationEnabled) colors.primaryAccent else colors.secondaryAccent,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Personalized AI Recommendations",
+                                    style = MaterialTheme.typography.bodyLarge.copy(
+                                        fontWeight = FontWeight.Medium,
+                                        color = colors.primaryText
+                                    )
+                                )
+                                Text(
+                                    text = if (isPersonalizationEnabled) {
+                                        "Adapts to your taste profile, likes & skips"
+                                    } else {
+                                        "Off • Using objective track similarity only"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        color = colors.mutedText
+                                    )
+                                )
+                            }
+                            Switch(
+                                checked = isPersonalizationEnabled,
+                                onCheckedChange = onTogglePersonalization,
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = colors.mainBackground,
+                                    checkedTrackColor = colors.primaryAccent
+                                ),
+                                modifier = Modifier.testTag("switch_personalization")
+                            )
+                        }
+
+                        if (isPersonalizationEnabled) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = "Discovery Exploration Mix (${100 - explorationRatePct}% Relevant • $explorationRatePct% Discovery)",
+                                style = MaterialTheme.typography.labelSmall.copy(color = colors.secondaryText)
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                listOf(
+                                    10 to "Familiar (10%)",
+                                    30 to "Balanced (30%)",
+                                    50 to "Explorer (50%)"
+                                ).forEach { (pct, label) ->
+                                    val selected = explorationRatePct == pct
+                                    Surface(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .clickable { onExplorationRateChange(pct) },
+                                        color = if (selected) colors.primaryAccent else colors.elevatedSurface
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.padding(vertical = 8.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                                    color = if (selected) colors.mainBackground else colors.primaryText,
+                                                    fontSize = 11.sp
+                                                )
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (recommendationMetrics.totalImpressions > 0) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = "Quality: Lang ${(recommendationMetrics.languageAccuracy * 100).toInt()}% • Completion ${(recommendationMetrics.completionRate * 100).toInt()}% • Diversity ${(recommendationMetrics.artistDiversity * 100).toInt()}%",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = colors.primaryAccent,
+                                        fontSize = 11.sp
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             item {

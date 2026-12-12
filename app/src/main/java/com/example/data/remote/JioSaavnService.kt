@@ -60,12 +60,12 @@ object JioSaavnService {
             .trim()
     }
 
-    suspend fun searchSongs(query: String, limit: Int = 80): List<SongEntity> = withContext(Dispatchers.IO) {
+    suspend fun searchSongs(query: String, limit: Int = 80, page: Int = 1): List<SongEntity> = withContext(Dispatchers.IO) {
         if (query.isBlank()) return@withContext emptyList()
         val songs = mutableListOf<SongEntity>()
         try {
             val encodedQuery = URLEncoder.encode(query.trim(), "UTF-8")
-            val url = "$BASE_URL?__call=search.getResults&q=$encodedQuery&_format=json&_marker=0&api_version=4&ctx=android&n=$limit&p=1"
+            val url = "$BASE_URL?__call=search.getResults&q=$encodedQuery&_format=json&_marker=0&api_version=4&ctx=android&n=$limit&p=$page"
             val request = Request.Builder()
                 .url(url)
                 .addHeader("User-Agent", "Mozilla/5.0 (Linux; Android 10; Mobile) AppleWebKit/537.36")
@@ -79,6 +79,7 @@ object JioSaavnService {
             for (i in 0 until results.length()) {
                 val item = results.getJSONObject(i)
                 val id = item.optString("id", "")
+                if (id.isBlank()) continue
                 val title = cleanHtml(item.optString("title", "Unknown Track"))
                 val rawImage = item.optString("image", "")
                 val hdImage = rawImage.replace("150x150", "500x500")
@@ -88,12 +89,29 @@ object JioSaavnService {
                 val audioUrl = decryptMediaUrl(encUrl)
                 if (audioUrl.isBlank()) continue
 
+                val singers = extractPrimaryArtists(moreInfo)
                 val musicArtist = moreInfo.optString("music", "")
                 val subtitle = item.optString("subtitle", "")
-                val artist = cleanHtml(if (musicArtist.isNotBlank()) musicArtist else subtitle.ifBlank { "Various Artists" })
+                val artist = cleanHtml(
+                    when {
+                        singers.isNotBlank() -> singers
+                        musicArtist.isNotBlank() -> musicArtist
+                        subtitle.isNotBlank() -> subtitle
+                        else -> "Various Artists"
+                    }
+                )
                 val album = cleanHtml(moreInfo.optString("album", "Swarix Music"))
                 val durationSec = moreInfo.optString("duration", "240").toLongOrNull() ?: 240L
                 val durationMs = durationSec * 1000L
+
+                val apiLanguage = normalizeApiLanguage(
+                    item.optString("language", "").ifBlank { moreInfo.optString("language", "") }
+                )
+                val year = item.optString("year", "").toIntOrNull()
+                    ?: moreInfo.optString("release_date", "").take(4).toIntOrNull()
+                val label = cleanHtml(moreInfo.optString("label", ""))
+                val inferredGenre = inferGenreFromQueryAndLang(query, apiLanguage, label)
+                val inferredMood = inferMoodFromQuery(query)
 
                 songs.add(
                     SongEntity(
@@ -104,20 +122,96 @@ object JioSaavnService {
                         durationMs = durationMs,
                         contentUri = audioUrl,
                         artworkUri = hdImage,
-                        genre = "Bollywood / Pop",
-                        mood = "Trending",
+                        genre = inferredGenre,
+                        mood = inferredMood,
                         lyrics = "Streaming track: $title by $artist",
                         isFavorite = false,
                         playCount = 0,
-                        dateAdded = System.currentTimeMillis() - (i * 1000),
-                        isLocal = false
+                        dateAdded = System.currentTimeMillis() - (i * 1000L),
+                        isLocal = false,
+                        language = apiLanguage,
+                        subgenre = inferredGenre,
+                        releaseYear = year,
+                        isAvailable = audioUrl.isNotBlank()
                     )
                 )
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Search query failed: $query", e)
+            Log.e(TAG, "Search query failed: $query (page=$page)", e)
         }
         songs
+    }
+
+    private fun extractPrimaryArtists(moreInfo: JSONObject): String {
+        val artistMap = moreInfo.optJSONObject("artistMap")
+        val primaryArtists = artistMap?.optJSONArray("primary_artists")
+        if (primaryArtists != null && primaryArtists.length() > 0) {
+            val names = mutableListOf<String>()
+            for (j in 0 until minOf(primaryArtists.length(), 3)) {
+                val n = primaryArtists.optJSONObject(j)?.optString("name", "")?.trim().orEmpty()
+                if (n.isNotBlank() && !names.contains(n)) names.add(n)
+            }
+            if (names.isNotEmpty()) return names.joinToString(", ")
+        }
+        return ""
+    }
+
+    private fun normalizeApiLanguage(rawLang: String): String {
+        return when (rawLang.trim().lowercase()) {
+            "hindi" -> "Hindi"
+            "english" -> "English"
+            "punjabi" -> "Punjabi"
+            "haryanvi" -> "Haryanvi"
+            "bhojpuri" -> "Bhojpuri"
+            "tamil" -> "Tamil"
+            "telugu" -> "Telugu"
+            "malayalam" -> "Malayalam"
+            "kannada" -> "Kannada"
+            "marathi" -> "Marathi"
+            "bengali", "bangla" -> "Bengali"
+            "gujarati" -> "Gujarati"
+            "instrumental" -> "Instrumental"
+            else -> rawLang.trim().replaceFirstChar { it.uppercase() }
+        }
+    }
+
+    private fun inferGenreFromQueryAndLang(query: String, lang: String, label: String): String {
+        val q = query.lowercase()
+        return when {
+            q.contains("romantic") || q.contains("love") -> if (lang == "Punjabi") "Punjabi Romantic" else if (lang == "English") "Romantic Pop" else "Bollywood Romantic"
+            q.contains("sad") || q.contains("heartbreak") -> if (lang == "Punjabi") "Punjabi Sad" else "Sad Romantic"
+            q.contains("lofi") || q.contains("lo-fi") || q.contains("focus") || q.contains("study") -> "Lo-Fi / Focus"
+            q.contains("workout") || q.contains("gym") -> "Workout / High Energy"
+            q.contains("party") || q.contains("dance") || q.contains("bhangra") -> if (lang == "Punjabi") "Punjabi Party" else "Dance & Party"
+            q.contains("devotional") || q.contains("bhajan") -> "Devotional"
+            q.contains("rock") -> "Rock"
+            q.contains("hip hop") || q.contains("hip-hop") || q.contains("rap") -> "Hip-Hop"
+            lang == "Punjabi" -> "Punjabi Pop"
+            lang == "English" -> "Global Pop"
+            lang == "Haryanvi" -> "Haryanvi"
+            lang == "Hindi" -> "Bollywood"
+            label.isNotBlank() && label.length < 30 -> "$lang Pop"
+            else -> if (lang.isNotBlank()) "$lang Music" else "Bollywood / Pop"
+        }
+    }
+
+    private fun inferMoodFromQuery(query: String): String {
+        val q = query.lowercase()
+        return when {
+            q.contains("romantic") || q.contains("love") -> "Romantic"
+            q.contains("sad") || q.contains("heartbreak") || q.contains("breakup") -> "Sad"
+            q.contains("emotional") -> "Emotional"
+            q.contains("party") || q.contains("dance") -> "Party"
+            q.contains("workout") || q.contains("gym") -> "Workout"
+            q.contains("energetic") || q.contains("energy") -> "Energetic"
+            q.contains("focus") || q.contains("study") -> "Focus"
+            q.contains("calm") -> "Calm"
+            q.contains("relax") -> "Relaxing"
+            q.contains("motivat") -> "Motivational"
+            q.contains("devotional") || q.contains("bhajan") -> "Devotional"
+            q.contains("happy") || q.contains("feel good") -> "Happy"
+            else -> "Chill"
+        }
     }
 
     suspend fun getTrendingSongs(limit: Int = 25): List<SongEntity> {

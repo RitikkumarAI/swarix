@@ -1,8 +1,8 @@
 {
-  "versionCode": 21,
-  "versionName": "3.0",
-  "releaseTitle": "SOREX / Swarix v3.0 – Liquid Glass Navbar, Mini Player Skip Controls & Dolby Atmos DSP",
-  "changelog": "1. Liquid Glass Bottom Navigation Bar with specular light refraction and frosted translucency\n2. Mini Player Previous Track Control Button (⏮ / Skip Previous) alongside Play/Pause and Next\n3. Dynamic In-App Version Tracking in Settings & About dialog\n4. Dolby Atmos 3D Spatial & Concert Hall Live Arena DSP Modes in Equalizer & Soundstage\n5. Advanced Hybrid AI Music Recommendation Engine (Content-Based + Collaborative + User Taste Profile + Session Context)\n6. Strict Language & Mood Consistency guards (Hindi Romantic -> Hindi Romantic, never abruptly jumping to clashing genres)\n7. Fixed Listening History & Search Separation: typing/displaying search results never creates history records; only actual playback records ID, duration, completion %, and skip status\n8. Multilingual Devanagari/Hindi Lyrics Search and Typo-Tolerant Search",
-  "apkUrl": "https://github.com/RitikkumarAI/swarix/releases/download/v3.0/swarix.apk",
-  "releasePageUrl": "https://github.com/RitikkumarAI/swarix/releases/tag/v3.0"
+  "versionCode": 22,
+  "versionName": "3.1",
+  "releaseTitle": "SOREX / Swarix v3.1 – Persistent DSP & Audio Quality Lock + Hybrid AI Recommendation Engine",
+  "changelog": "1. Persistent DSP, Equalizer & Soundstage Lock: Manual EQ bands, presets (Dolby Atmos Spatial, Concert Hall Live), Bass Boost, 3D Virtualizer, DSP toggle & Audio Quality settings now remain locked across next-song transitions and app restarts until you explicitly change them\n2. True Audio Quality Stream Selection: Data Saver (96 kbps), Standard (160 kbps), and 4K/8K Master (320 kbps) stream preferences persist across every track\n3. Hybrid AI Music Recommendation Engine: Content-Based + Cosine Audio Similarity + Implicit Matrix Factorization Collaborative Filtering + Markov Sequential Transitions\n4. Smart Anti-Repetition Engine: Cross-session Last-10/20/50 cooldown windows, artist/album cooldowns, queue deduplication & graceful relaxation — eliminates 4-5 song repetition loops\n5. Dynamic Smart Queue & All 6 Radio Modes: Autoplay, Song, Artist, Genre, Mood & Playlist Radio while preserving manual queue items\n6. Continuous User Taste Profile & Quality Monitoring: 13 weighted feedback signals, Dislike button on recommendations, Personalization toggle & Exploration Mix selector in Settings",
+  "apkUrl": "https://github.com/RitikkumarAI/swarix/releases/download/v3.1/swarix.apk",
+  "releasePageUrl": "https://github.com/RitikkumarAI/swarix/releases/tag/v3.1"
 }

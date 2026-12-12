@@ -317,7 +317,7 @@ fun EqualizerScreen(
                 // Master Switch
                 Switch(
                     checked = equalizerState.isEnabled,
-                    onCheckedChange = { onStateChange(equalizerState.copy(isEnabled = it)) },
+                    onCheckedChange = { onStateChange(equalizerState.copy(isEnabled = it, isAutoGenreEnabled = false)) },
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = colors.mainBackground,
                         checkedTrackColor = colors.primaryAccent,
@@ -362,7 +362,8 @@ fun EqualizerScreen(
                             bandLevels = suggestion.bandLevels,
                             bassBoost = suggestion.bassBoost,
                             virtualizer = suggestion.virtualizer,
-                            detectedGenre = suggestion.detectedGenre
+                            detectedGenre = suggestion.detectedGenre,
+                            isAutoGenreEnabled = false
                         )
                     )
                     hasAppliedSuggestion = true
@@ -584,7 +585,7 @@ fun EqualizerScreen(
                             value = equalizerState.bassBoost,
                             onValueChange = {
                                 if (equalizerState.isEnabled) {
-                                    onStateChange(equalizerState.copy(bassBoost = it))
+                                    onStateChange(equalizerState.copy(bassBoost = it, isAutoGenreEnabled = false))
                                 }
                             },
                             label = "Bass Boost"
@@ -594,7 +595,7 @@ fun EqualizerScreen(
                             value = equalizerState.virtualizer,
                             onValueChange = {
                                 if (equalizerState.isEnabled) {
-                                    onStateChange(equalizerState.copy(virtualizer = it))
+                                    onStateChange(equalizerState.copy(virtualizer = it, isAutoGenreEnabled = false))
                                 }
                             },
                             label = "3D Virtualizer"

@@ -105,4 +105,32 @@ class MusicPlayerServiceTest {
         val history = playerManager.diagnosticLogger.getLogHistory()
         assertNotNull("Diagnostic log history should be non-null", history)
     }
+
+    @Test
+    fun `dsp and audio quality settings persist across song transitions`() {
+        // EqualizerState defaults to isAutoGenreEnabled = false so manual tuning is never overwritten on next song
+        val defaultEq = com.example.core.model.EqualizerState()
+        org.junit.Assert.assertFalse("isAutoGenreEnabled must default to false", defaultEq.isAutoGenreEnabled)
+
+        // Setting preferred quality & DSP persists across switching between tracks
+        playerManager.setDspEnabled(true)
+        playerManager.setPreferredAudioQuality("Standard (128 kbps)")
+
+        val jioSong1 = testSong1.copy(contentUri = "https://aac.saavncdn.com/test/track1_320.mp4")
+        val jioSong2 = testSong2.copy(contentUri = "https://aac.saavncdn.com/test/track2_320.mp4")
+        playerManager.playSong(jioSong1, listOf(jioSong1, jioSong2))
+
+        val item1Uri = playerManager.toMediaItem(jioSong1).localConfiguration?.uri.toString()
+        assertTrue("Track 1 should honor 160kbps quality setting", item1Uri.contains("_160.mp4"))
+        assertTrue("DSP should remain enabled", playerManager.isDspEnabled.value)
+
+        // Advance to next song -> both DSP and audio quality must remain unchanged
+        playerManager.playSong(jioSong2, listOf(jioSong1, jioSong2))
+        val item2Uri = playerManager.toMediaItem(jioSong2).localConfiguration?.uri.toString()
+        assertTrue("Track 2 must preserve 160kbps quality setting", item2Uri.contains("_160.mp4"))
+        assertTrue("DSP must remain enabled after next song starts", playerManager.isDspEnabled.value)
+
+        // Restore 320kbps default for singleton safety
+        playerManager.setPreferredAudioQuality("8K Ultra Studio Master (Lossless Hi-Res)")
+    }
 }

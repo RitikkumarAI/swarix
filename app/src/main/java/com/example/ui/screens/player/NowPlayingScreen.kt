@@ -29,6 +29,8 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import com.example.core.recommendation.SmartRecommendationEngine
 import com.example.core.recommendation.RecommendationFilter
+import com.example.core.recommendation.UserTasteProfile
+import androidx.compose.material.icons.filled.ThumbDownOffAlt
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.runtime.LaunchedEffect
@@ -152,6 +154,12 @@ fun NowPlayingScreen(
     onToggleDsp: () -> Unit = {},
     isSongCached: Boolean = false,
     onToggleDownload: ((Song) -> Unit)? = null,
+    userProfile: UserTasteProfile? = null,
+    sessionHistory: List<Song> = emptyList(),
+    personalizationEnabled: Boolean = true,
+    onDislikeSong: ((Song) -> Unit)? = null,
+    selectedSoundstageMode: String = "24-bit 96kHz Lossless",
+    onSoundstageModeSelected: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     if (song == null) return
@@ -174,33 +182,44 @@ fun NowPlayingScreen(
     var onlineRadioSongs by remember(song.id) { mutableStateOf<List<Song>>(emptyList()) }
     var isLoadingRecommendations by remember(song.id) { mutableStateOf(false) }
 
-    var testQualityMode by remember { mutableStateOf("24-bit Lossless Master") }
+    var testQualityMode by remember(selectedSoundstageMode) { mutableStateOf(selectedSoundstageMode) }
     var isTestingAudio by remember { mutableStateOf(false) }
 
-    // Instant local ranked recommendations based on YouTube Music & Spotify acoustic scoring
-    val localRecommendations = remember(song.id, allSongs, selectedRecFilter) {
+    // Instant local ranked recommendations based on Hybrid AI acoustic, taste, language & mood scoring
+    val localRecommendations = remember(song.id, allSongs, selectedRecFilter, userProfile, personalizationEnabled) {
         SmartRecommendationEngine.getRankedRecommendations(
             baseSong = song,
             pool = allSongs,
             filter = selectedRecFilter,
-            limit = 6
+            limit = 8,
+            userProfile = userProfile,
+            sessionHistory = sessionHistory,
+            personalizationEnabled = personalizationEnabled
         )
     }
 
-    val displayRecommendations = remember(localRecommendations, onlineRadioSongs, selectedRecFilter) {
+    val displayRecommendations = remember(localRecommendations, onlineRadioSongs, selectedRecFilter, userProfile, personalizationEnabled) {
         val merged = (localRecommendations + onlineRadioSongs).distinctBy { it.id }
         SmartRecommendationEngine.getRankedRecommendations(
             baseSong = song,
             pool = merged,
             filter = selectedRecFilter,
-            limit = 6
+            limit = 8,
+            userProfile = userProfile,
+            sessionHistory = sessionHistory,
+            personalizationEnabled = personalizationEnabled
         )
     }
 
     LaunchedEffect(song.id) {
         isLoadingRecommendations = true
         try {
-            val fetched = SmartRecommendationEngine.fetchOnlineRadio(song, limit = 12)
+            val fetched = SmartRecommendationEngine.fetchOnlineRadio(
+                baseSong = song,
+                limit = 16,
+                sessionHistory = sessionHistory,
+                userProfile = if (personalizationEnabled) userProfile else null
+            )
             if (fetched.isNotEmpty()) {
                 onlineRadioSongs = fetched
             }
@@ -1323,6 +1342,20 @@ fun NowPlayingScreen(
                                                     overflow = TextOverflow.Ellipsis
                                                 )
                                             }
+                                            if (onDislikeSong != null) {
+                                                IconButton(
+                                                    onClick = { onDislikeSong(recSong) },
+                                                    modifier = Modifier.size(28.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.ThumbDownOffAlt,
+                                                        contentDescription = "Not Interested",
+                                                        tint = Color.White.copy(alpha = 0.55f),
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                }
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                            }
                                             Icon(
                                                 imageVector = Icons.Default.PlayArrow,
                                                 contentDescription = "Play",
@@ -1432,7 +1465,10 @@ fun NowPlayingScreen(
                                     Surface(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(12.dp))
-                                            .clickable { testQualityMode = mode }
+                                            .clickable {
+                                                testQualityMode = mode
+                                                onSoundstageModeSelected?.invoke(mode)
+                                            }
                                             .testTag("soundstage_mode_${mode.take(6).lowercase()}"),
                                         color = if (isSelected) Color(0xFFE5C07B).copy(alpha = 0.22f) else Color.White.copy(alpha = 0.05f),
                                         border = androidx.compose.foundation.BorderStroke(

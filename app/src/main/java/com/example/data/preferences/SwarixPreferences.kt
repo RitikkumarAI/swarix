@@ -40,6 +40,12 @@ class SwarixPreferences(private val context: Context) {
         val KEY_AUDIO_NORMALIZATION = booleanPreferencesKey("audio_normalization")
         val KEY_CUSTOM_PRESETS = stringPreferencesKey("custom_presets_json")
         val KEY_SMART_AUTOPLAY = booleanPreferencesKey("smart_autoplay")
+        val KEY_PERSONALIZATION_ENABLED = booleanPreferencesKey("personalization_enabled")
+        val KEY_EXPLORATION_RATE_PCT = intPreferencesKey("exploration_rate_pct")
+        val KEY_PREFERRED_LANGUAGES = stringSetPreferencesKey("preferred_languages")
+        val KEY_BAND_LEVELS_CSV = stringPreferencesKey("eq_band_levels_csv")
+        val KEY_AUTO_GENRE_EQ = booleanPreferencesKey("eq_auto_genre_enabled")
+        val KEY_SOUNDSTAGE_MODE = stringPreferencesKey("soundstage_mode")
     }
 
     val userName: Flow<String> = context.dataStore.data.map { prefs ->
@@ -128,7 +134,7 @@ class SwarixPreferences(private val context: Context) {
     }
 
     val selectedPreset: Flow<String> = context.dataStore.data.map { prefs ->
-        prefs[KEY_SELECTED_PRESET] ?: "Custom"
+        prefs[KEY_SELECTED_PRESET] ?: "8K Ultra Studio Master"
     }
 
     suspend fun setSelectedPreset(preset: String) {
@@ -138,7 +144,7 @@ class SwarixPreferences(private val context: Context) {
     }
 
     val bassBoost: Flow<Int> = context.dataStore.data.map { prefs ->
-        prefs[KEY_BASS_BOOST] ?: 45
+        prefs[KEY_BASS_BOOST] ?: 80
     }
 
     suspend fun setBassBoost(level: Int) {
@@ -148,7 +154,7 @@ class SwarixPreferences(private val context: Context) {
     }
 
     val virtualizer: Flow<Int> = context.dataStore.data.map { prefs ->
-        prefs[KEY_VIRTUALIZER] ?: 30
+        prefs[KEY_VIRTUALIZER] ?: 60
     }
 
     suspend fun setVirtualizer(level: Int) {
@@ -244,6 +250,83 @@ class SwarixPreferences(private val context: Context) {
     suspend fun setSmartAutoplayEnabled(enabled: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[KEY_SMART_AUTOPLAY] = enabled
+        }
+    }
+
+    val personalizationEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[KEY_PERSONALIZATION_ENABLED] ?: true
+    }
+
+    suspend fun setPersonalizationEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_PERSONALIZATION_ENABLED] = enabled
+        }
+    }
+
+    val explorationRatePct: Flow<Int> = context.dataStore.data.map { prefs ->
+        prefs[KEY_EXPLORATION_RATE_PCT] ?: 30
+    }
+
+    suspend fun setExplorationRatePct(pct: Int) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_EXPLORATION_RATE_PCT] = pct.coerceIn(0, 70)
+        }
+    }
+
+    val preferredLanguages: Flow<Set<String>> = context.dataStore.data.map { prefs ->
+        prefs[KEY_PREFERRED_LANGUAGES] ?: emptySet()
+    }
+
+    suspend fun setPreferredLanguages(languages: Set<String>) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_PREFERRED_LANGUAGES] = languages
+        }
+    }
+
+    val soundstageMode: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[KEY_SOUNDSTAGE_MODE] ?: "24-bit 96kHz Lossless"
+    }
+
+    suspend fun setSoundstageMode(mode: String) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_SOUNDSTAGE_MODE] = mode
+        }
+    }
+
+    val equalizerStateFlow: Flow<com.example.core.model.EqualizerState> = context.dataStore.data.map { prefs ->
+        val defaultBands = listOf(6, 5, 3, 2, 1, 2, 4, 6, 8, 9)
+        val csv = prefs[KEY_BAND_LEVELS_CSV]
+        val parsedBands = if (!csv.isNullOrBlank()) {
+            val parts = csv.split(",").mapNotNull { it.trim().toIntOrNull() }
+            if (parts.size == 10) parts else defaultBands
+        } else {
+            defaultBands
+        }
+        com.example.core.model.EqualizerState(
+            isEnabled = prefs[KEY_EQUALIZER_ENABLED] ?: true,
+            presetName = prefs[KEY_SELECTED_PRESET] ?: "8K Ultra Studio Master",
+            bandLevels = parsedBands,
+            bassBoost = prefs[KEY_BASS_BOOST] ?: 80,
+            virtualizer = prefs[KEY_VIRTUALIZER] ?: 60,
+            isAutoGenreEnabled = prefs[KEY_AUTO_GENRE_EQ] ?: false,
+            detectedGenre = "User Locked"
+        )
+    }
+
+    suspend fun saveEqualizerState(state: com.example.core.model.EqualizerState) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_EQUALIZER_ENABLED] = state.isEnabled
+            prefs[KEY_SELECTED_PRESET] = state.presetName
+            prefs[KEY_BAND_LEVELS_CSV] = state.bandLevels.joinToString(",")
+            prefs[KEY_BASS_BOOST] = state.bassBoost
+            prefs[KEY_VIRTUALIZER] = state.virtualizer
+            prefs[KEY_AUTO_GENRE_EQ] = state.isAutoGenreEnabled
+        }
+    }
+
+    suspend fun setAutoGenreEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_AUTO_GENRE_EQ] = enabled
         }
     }
 }

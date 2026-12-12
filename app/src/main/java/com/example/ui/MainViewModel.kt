@@ -28,8 +28,16 @@ import com.example.core.model.FriendActivity
 import com.example.core.model.ListeningStats
 import com.example.core.smartplaylist.DailyMix
 import com.example.core.smartplaylist.SmartPlaylistGenerator
+import com.example.core.recommendation.AutoplayService
+import com.example.core.recommendation.InteractionEventType
+import com.example.core.recommendation.RadioMode
+import com.example.core.recommendation.RecommendationFeedbackService
+import com.example.core.recommendation.RecommendationQualityMetrics
+import com.example.core.recommendation.SmartQueueService
 import com.example.core.recommendation.SmartRecommendationEngine
 import com.example.core.recommendation.RecommendationFilter
+import com.example.core.recommendation.UserTasteProfile
+import com.example.core.recommendation.UserTasteProfileService
 import com.example.data.local.SearchQueryEntity
 import com.example.data.repository.MockFriendActivityRepository
 import com.example.playback.HapticIntensity
@@ -164,6 +172,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val audioQuality: StateFlow<String> = preferences.audioQuality
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "8K Ultra Studio Master (Lossless Hi-Res)")
 
+    val soundstageMode: StateFlow<String> = preferences.soundstageMode
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "24-bit 96kHz Lossless")
+
     val userName: StateFlow<String> = preferences.userName
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "Ritik Kumar")
 
@@ -234,6 +245,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val smartAutoplayEnabled: StateFlow<Boolean> = preferences.smartAutoplayEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
 
+    val personalizationEnabled: StateFlow<Boolean> = preferences.personalizationEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+
+    val explorationRatePct: StateFlow<Int> = preferences.explorationRatePct
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 30)
+
+    val preferredLanguages: StateFlow<Set<String>> = preferences.preferredLanguages
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
+
+    val dislikedSongIds: StateFlow<Set<String>> = repository.dislikedSongIds
+        .map { it.toSet() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
+
+    private val _userTasteProfile = MutableStateFlow(UserTasteProfile())
+    val userTasteProfile: StateFlow<UserTasteProfile> = _userTasteProfile.asStateFlow()
+
+    private val _recommendationMetrics = MutableStateFlow(RecommendationQualityMetrics())
+    val recommendationMetrics: StateFlow<RecommendationQualityMetrics> = _recommendationMetrics.asStateFlow()
+
+    private var contextUpdateJob: Job? = null
+
     val customPresetsJson: StateFlow<String> = preferences.customPresetsJson
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "{}")
 
@@ -253,51 +285,71 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     init {
         viewModelScope.launch {
             repository.initializeCatalogIfEmpty()
+            refreshUserTasteProfile()
+            refreshQualityMetrics()
             // Schedule background AI metadata enrichment service for audio files
             com.example.workers.MetadataEnrichmentWorker.schedulePeriodic(application)
             com.example.workers.MetadataEnrichmentWorker.enqueueImmediate(application)
         }
 
-        playerManager.onPlaybackEventRecorded = { song, durationMs, completionPercent, isSkipped, source ->
+        playerManager.onPlaybackStartRecorded = { song, source ->
+            viewModelScope.launch {
+                repository.insertSong(song)
+                repository.recordPlaybackStart(song, source)
+                refreshUserTasteProfile()
+            }
+        }
+
+        playerManager.onPlaybackEventRecorded = { song, durationMs, completionPercent, isSkipped, source, previousSongId ->
             viewModelScope.launch {
                 repository.recordPlayback(
                     songId = song.id,
                     durationListenedMs = durationMs,
                     completionPercent = completionPercent,
                     isSkipped = isSkipped,
-                    source = source
+                    source = source,
+                    previousSongId = previousSongId
                 )
+                refreshUserTasteProfile()
+                refreshQualityMetrics()
             }
         }
 
-        playerManager.onSongPlaybackCompleted = { song ->
-            viewModelScope.launch {
-                repository.recordPlayback(song.id, completionPercent = 1.0f)
-            }
-        }
+        // Do not duplicate DB writes via legacy onSongPlaybackCompleted since onPlaybackEventRecorded handles natural ends cleanly.
+        playerManager.onSongPlaybackCompleted = null
 
         playerManager.onAutoplayNeeded = { lastSong ->
-            val localSongs = allSongs.value
-            val localMatches = SmartRecommendationEngine.getRankedRecommendations(
-                baseSong = lastSong,
-                pool = localSongs,
-                filter = RecommendationFilter.ALL,
-                limit = 8
-            )
-            if (localMatches.size >= 4) {
-                localMatches
-            } else {
-                try {
-                    val onlineRadio = SmartRecommendationEngine.fetchOnlineRadio(lastSong, limit = 10)
-                    if (onlineRadio.isNotEmpty()) {
-                        repository.insertSongs(onlineRadio)
-                        (localMatches + onlineRadio).distinctBy { it.id }.take(8)
-                    } else {
-                        localMatches
-                    }
-                } catch (e: Exception) {
-                    localMatches
+            AutoplayService.generateNextAutoplayBatch(
+                lastSong = lastSong,
+                localCatalog = allSongs.value,
+                musicDao = repository.getMusicDao(),
+                sessionHistory = playerManager.getSessionHistory(),
+                upcomingQueueIds = playerManager.queue.value.map { it.id }.toSet(),
+                preferredMoods = userMoods.value,
+                preferredLanguages = preferredLanguages.value,
+                personalizationEnabled = personalizationEnabled.value,
+                explorationRatePct = explorationRatePct.value,
+                limit = 8,
+                onInsertOnlineSongs = { online ->
+                    repository.insertSongs(online)
                 }
+            )
+        }
+
+        viewModelScope.launch {
+            val savedEq = preferences.equalizerStateFlow.firstOrNull()
+            if (savedEq != null) {
+                _equalizerState.value = savedEq
+                playerManager.setDspEnabled(savedEq.isEnabled)
+                playerManager.equalizerHelper.set10BandLevels(savedEq.bandLevels)
+                playerManager.equalizerHelper.setBassBoost(savedEq.bassBoost)
+                playerManager.equalizerHelper.setVirtualizer(savedEq.virtualizer)
+            }
+        }
+
+        viewModelScope.launch {
+            preferences.audioQuality.collect { quality ->
+                playerManager.setPreferredAudioQuality(quality)
             }
         }
 
@@ -410,21 +462,95 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         filter: RecommendationFilter = RecommendationFilter.ALL
     ): List<Song> {
         val local = allSongs.value
-        val rankedLocal = SmartRecommendationEngine.getRankedRecommendations(song, local, filter, limit = 8)
-        return if (rankedLocal.size >= 4) {
-            rankedLocal
-        } else {
-            try {
-                val online = SmartRecommendationEngine.fetchOnlineRadio(song, limit = 12)
-                if (online.isNotEmpty()) {
-                    repository.insertSongs(online)
-                    (rankedLocal + online).distinctBy { it.id }.take(8)
-                } else {
-                    rankedLocal
-                }
-            } catch (e: Exception) {
-                rankedLocal
+        val sessionHist = playerManager.getSessionHistory()
+        val recent50 = repository.getRecentHistorySongIds(50)
+        val profile = if (personalizationEnabled.value) {
+            repository.getUserTasteProfile(local, userMoods.value, preferredLanguages.value)
+        } else null
+
+        val online = try {
+            SmartRecommendationEngine.fetchOnlineRadio(
+                baseSong = song,
+                limit = 16,
+                sessionHistory = sessionHist,
+                userProfile = profile
+            )
+        } catch (_: Exception) {
+            emptyList()
+        }
+
+        if (online.isNotEmpty()) {
+            repository.insertSongs(online)
+        }
+
+        val combined = (local + online).distinctBy { it.id }
+        val context = com.example.core.recommendation.RecommendationContext(
+            currentSong = song,
+            sessionHistory = sessionHist,
+            recentHistory50Ids = recent50,
+            upcomingQueueIds = playerManager.queue.value.map { it.id }.toSet(),
+            recentArtistNames = sessionHist.takeLast(2).reversed().map { it.artist },
+            recentAlbumNames = sessionHist.takeLast(3).reversed().map { it.album },
+            userProfile = profile,
+            filter = filter,
+            radioMode = RadioMode.SONG_RADIO,
+            explicitPreferredLanguages = preferredLanguages.value,
+            personalizationEnabled = personalizationEnabled.value
+        )
+        return SmartRecommendationEngine.recommendForContext(combined, context, limit = 10)
+    }
+
+    fun refreshUserTasteProfile() {
+        viewModelScope.launch {
+            if (personalizationEnabled.value) {
+                val p = repository.getUserTasteProfile(
+                    allSongs = allSongs.value,
+                    preferredMoods = userMoods.value,
+                    preferredLanguages = preferredLanguages.value
+                )
+                _userTasteProfile.value = p
+            } else {
+                _userTasteProfile.value = UserTasteProfile()
             }
+        }
+    }
+
+    fun refreshQualityMetrics() {
+        viewModelScope.launch {
+            _recommendationMetrics.value = repository.getQualityMetrics(allSongs.value)
+        }
+    }
+
+    fun dislikeSong(song: Song) {
+        viewModelScope.launch {
+            val isNowDisliked = repository.toggleDislike(song)
+            if (isNowDisliked) {
+                playerManager.removeSongIdFromUpcomingQueue(song.id)
+                if (playerManager.currentSong.value?.id == song.id) {
+                    playerManager.playNext()
+                }
+            }
+            refreshUserTasteProfile()
+        }
+    }
+
+    fun recordShareSong(song: Song) {
+        viewModelScope.launch {
+            repository.recordInteractionEvent(song, eventType = InteractionEventType.SHARE, source = "SHARE_SHEET")
+        }
+    }
+
+    fun setPersonalizationEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setPersonalizationEnabled(enabled)
+            UserTasteProfileService.invalidateCache()
+            refreshUserTasteProfile()
+        }
+    }
+
+    fun setExplorationRatePct(pct: Int) {
+        viewModelScope.launch {
+            preferences.setExplorationRatePct(pct)
         }
     }
 
@@ -538,23 +664,95 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun playSong(song: Song, customQueue: List<Song>? = null) {
+    fun playSong(song: Song, customQueue: List<Song>? = null, sourceOverride: String? = null) {
         val isFromSearch = _onlineSearchResults.value.any { it.id == song.id }
-        val q = customQueue ?: if (isFromSearch) {
-            _onlineSearchResults.value
-        } else {
-            allSongs.value
+        playerManager.currentPlaybackSource = sourceOverride ?: if (isFromSearch) "SEARCH" else "DIRECT"
+
+        val upcomingManual = playerManager.getUpcomingManualSongs()
+
+        if (customQueue != null && customQueue.isNotEmpty() && !isSingleCatalogDump(customQueue)) {
+            // Explicit Playlist / Album / Mood Mix / Daily Mix playback: preserve user/playlist order
+            playerManager.markSongsAsManual(customQueue.map { it.id })
+            playerManager.playSong(song, customQueue)
+            return
         }
-        playerManager.currentPlaybackSource = if (isFromSearch) "SEARCH" else "DIRECT"
-        viewModelScope.launch {
-            repository.insertSong(song)
-            repository.recordPlayback(song.id, source = playerManager.currentPlaybackSource)
+
+        // Single Song / Search Result / Home Quick Play:
+        // Build an instant hybrid smart queue around the selected song instead of looping static allSongs!
+        val pool = (allSongs.value + _onlineSearchResults.value).distinctBy { it.id }
+        val sessionHist = playerManager.getSessionHistory()
+        val activeProfile = if (personalizationEnabled.value) _userTasteProfile.value else null
+
+        val fastRecommended = SmartRecommendationEngine.getRankedRecommendations(
+            baseSong = song,
+            pool = pool,
+            filter = RecommendationFilter.ALL,
+            limit = 8,
+            userProfile = activeProfile,
+            sessionHistory = sessionHist,
+            upcomingQueueIds = upcomingManual.map { it.id }.toSet(),
+            personalizationEnabled = personalizationEnabled.value
+        )
+
+        val initialDynamicQueue = SmartQueueService.buildDynamicSeedQueue(
+            seedSong = song,
+            recommendedUpNext = fastRecommended,
+            existingUpcomingManualTracks = upcomingManual,
+            maxAutoTracks = 8
+        )
+
+        // Start playback immediately without blocking on online network calls
+        playerManager.playSong(song, initialDynamicQueue)
+
+        // Asynchronously refresh Up-Next recommendations with collaborative + sequential + online discovery
+        contextUpdateJob?.cancel()
+        contextUpdateJob = viewModelScope.launch {
+            try {
+                val freshBatch = AutoplayService.generateNextAutoplayBatch(
+                    lastSong = song,
+                    localCatalog = allSongs.value,
+                    musicDao = repository.getMusicDao(),
+                    sessionHistory = playerManager.getSessionHistory(),
+                    upcomingQueueIds = upcomingManual.map { it.id }.toSet(),
+                    preferredMoods = userMoods.value,
+                    preferredLanguages = preferredLanguages.value,
+                    personalizationEnabled = personalizationEnabled.value,
+                    explorationRatePct = explorationRatePct.value,
+                    limit = 10,
+                    onInsertOnlineSongs = { online ->
+                        repository.insertSongs(online)
+                    }
+                )
+                if (freshBatch.isNotEmpty()) {
+                    playerManager.updateAutoRecommendedTail(song.id, freshBatch)
+                    // Log impressions for recommendation quality monitoring
+                    freshBatch.take(5).forEach { rec ->
+                        repository.logRecommendationFeedback(
+                            seedSongId = song.id,
+                            recommendedSongId = rec.id,
+                            action = "SHOWN"
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w("MainViewModel", "Async recommendation context update fallback: ${e.message}")
+            }
         }
-        playerManager.playSong(song, q)
+    }
+
+    private fun isSingleCatalogDump(queue: List<Song>): Boolean {
+        val currentAll = allSongs.value
+        return currentAll.size > 6 && queue.size == currentAll.size && queue.firstOrNull()?.id == currentAll.firstOrNull()?.id
     }
 
     fun toggleDsp(): Boolean {
-        return playerManager.toggleDsp()
+        val newState = !_equalizerState.value.isEnabled
+        val updated = _equalizerState.value.copy(
+            isEnabled = newState,
+            isAutoGenreEnabled = false
+        )
+        updateEqualizer(updated)
+        return newState
     }
 
     private val _availableUpdate = MutableStateFlow<AppUpdateInfo?>(null)
@@ -647,7 +845,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun playPrevious() = playerManager.playPrevious()
     fun seekTo(positionMs: Long) = playerManager.seekTo(positionMs)
     val isKaraokeModeActive: StateFlow<Boolean> = playerManager.isKaraokeModeActive
-    fun setKaraokeMode(enabled: Boolean) = playerManager.setKaraokeMode(enabled)
+    fun setKaraokeMode(enabled: Boolean) {
+        playerManager.setKaraokeMode(enabled)
+        if (!enabled) {
+            // Restore the user's persisted EQ bands rather than resetting to flat zero
+            playerManager.equalizerHelper.set10BandLevels(_equalizerState.value.bandLevels)
+        }
+    }
     val isAudioNormalizationEnabled: StateFlow<Boolean> = playerManager.isAudioNormalizationEnabled
     fun setAudioNormalizationEnabled(enabled: Boolean) {
         playerManager.setAudioNormalizationEnabled(enabled)
@@ -663,6 +867,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleShuffle() = playerManager.toggleShuffle()
     fun cycleRepeatMode() = playerManager.cycleRepeatMode()
     fun removeFromQueue(index: Int) = playerManager.removeFromQueue(index)
+    fun addToQueue(song: Song) = playerManager.addToQueue(song)
+    fun playNextInQueue(song: Song) = playerManager.playNextInQueue(song)
     fun clearQueue() = playerManager.clearQueue()
     fun setSleepTimer(minutes: Int, fadeSeconds: Int = 60, isEndOfTrack: Boolean = false) =
         playerManager.setSleepTimer(minutes, fadeSeconds, isEndOfTrack)
@@ -691,16 +897,80 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateEqualizer(newState: EqualizerState) {
         _equalizerState.value = newState
-        playerManager.equalizerHelper.setEnabled(newState.isEnabled)
+        playerManager.setDspEnabled(newState.isEnabled)
         playerManager.equalizerHelper.set10BandLevels(newState.bandLevels)
         playerManager.equalizerHelper.setBassBoost(newState.bassBoost)
         playerManager.equalizerHelper.setVirtualizer(newState.virtualizer)
 
         viewModelScope.launch {
-            preferences.setEqualizerEnabled(newState.isEnabled)
-            preferences.setSelectedPreset(newState.presetName)
-            preferences.setBassBoost(newState.bassBoost)
-            preferences.setVirtualizer(newState.virtualizer)
+            preferences.saveEqualizerState(newState)
+        }
+    }
+
+    fun selectSoundstageMode(mode: String) {
+        viewModelScope.launch {
+            preferences.setSoundstageMode(mode)
+        }
+        when {
+            mode.contains("128", ignoreCase = true) -> {
+                setAudioQuality("Standard (128 kbps)")
+            }
+            mode.contains("320", ignoreCase = true) -> {
+                setAudioQuality("4K Premium Master (320 kbps)")
+            }
+            mode.contains("24-bit", ignoreCase = true) || mode.contains("Lossless", ignoreCase = true) -> {
+                setAudioQuality("8K Ultra Studio Master (Lossless Hi-Res)")
+            }
+            mode.contains("Dolby Atmos", ignoreCase = true) -> {
+                EqualizerPresets.PRESETS["Dolby Atmos Spatial"]?.let { preset ->
+                    updateEqualizer(
+                        _equalizerState.value.copy(
+                            isEnabled = true,
+                            presetName = preset.name,
+                            bandLevels = preset.bandLevels,
+                            bassBoost = preset.bassBoost,
+                            virtualizer = preset.virtualizer,
+                            isAutoGenreEnabled = false
+                        )
+                    )
+                }
+            }
+            mode.contains("Concert", ignoreCase = true) -> {
+                EqualizerPresets.PRESETS["Concert Hall Live"]?.let { preset ->
+                    updateEqualizer(
+                        _equalizerState.value.copy(
+                            isEnabled = true,
+                            presetName = preset.name,
+                            bandLevels = preset.bandLevels,
+                            bassBoost = preset.bassBoost,
+                            virtualizer = preset.virtualizer,
+                            isAutoGenreEnabled = false
+                        )
+                    )
+                }
+            }
+            mode.contains("8K Ultra Studio", ignoreCase = true) -> {
+                EqualizerPresets.PRESETS["8K Ultra Studio Master"]?.let { preset ->
+                    updateEqualizer(
+                        _equalizerState.value.copy(
+                            isEnabled = true,
+                            presetName = preset.name,
+                            bandLevels = preset.bandLevels,
+                            bassBoost = preset.bassBoost,
+                            virtualizer = preset.virtualizer,
+                            isAutoGenreEnabled = false
+                        )
+                    )
+                }
+            }
+            mode.contains("Bypass", ignoreCase = true) -> {
+                updateEqualizer(
+                    _equalizerState.value.copy(
+                        isEnabled = false,
+                        isAutoGenreEnabled = false
+                    )
+                )
+            }
         }
     }
 
@@ -711,6 +981,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setAudioQuality(quality: String) {
+        playerManager.setPreferredAudioQuality(quality)
         viewModelScope.launch {
             preferences.setAudioQuality(quality)
         }

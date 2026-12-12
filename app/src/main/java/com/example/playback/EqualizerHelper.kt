@@ -16,14 +16,23 @@ class EqualizerHelper(private val context: Context) {
     private var currentSessionId: Int = 0
 
     // Cached audio engine state to persist across track changes and session recreations
-    private var isEngineEnabled: Boolean = false
+    private var isEngineEnabled: Boolean = true
     private var cachedLevels: List<Int> = listOf(6, 5, 3, 2, 1, 2, 4, 6, 8, 9)
     private var cachedBassBoost: Int = 80
     private var cachedVirtualizer: Int = 60
     private var isNormalizationEnabled: Boolean = true
 
     fun initSession(audioSessionId: Int) {
-        if (audioSessionId == 0 || audioSessionId == currentSessionId) return
+        if (audioSessionId == 0) return
+        if (audioSessionId == currentSessionId && equalizer != null) {
+            // Re-apply locked DSP parameters on track transitions sharing the same audio session
+            setEnabled(isEngineEnabled)
+            set10BandLevels(cachedLevels)
+            setBassBoost(cachedBassBoost)
+            setVirtualizer(cachedVirtualizer)
+            setAudioNormalizationEnabled(isNormalizationEnabled)
+            return
+        }
         release()
         currentSessionId = audioSessionId
 
@@ -57,7 +66,7 @@ class EqualizerHelper(private val context: Context) {
         try {
             loudnessEnhancer = LoudnessEnhancer(audioSessionId).apply {
                 setTargetGain(if (isNormalizationEnabled) 1000 else 0)
-                enabled = isEngineEnabled
+                enabled = isNormalizationEnabled
             }
         } catch (e: Exception) {
             Log.e("EqualizerHelper", "Failed to init LoudnessEnhancer: ${e.message}")
@@ -70,7 +79,6 @@ class EqualizerHelper(private val context: Context) {
             equalizer?.enabled = enabled
             bassBoost?.enabled = enabled
             virtualizer?.enabled = enabled
-            loudnessEnhancer?.enabled = enabled
         } catch (e: Exception) {
             Log.e("EqualizerHelper", "Error toggling equalizer: ${e.message}")
         }

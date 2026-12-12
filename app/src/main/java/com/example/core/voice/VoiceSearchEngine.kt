@@ -90,7 +90,16 @@ object VoiceSearchEngine {
                 Triple(true, "Late Night Drive Acoustics", allSongs.filter { it.mood.contains("Chill", true) || it.mood.contains("Romance", true) })
             }
             lower.contains("romantic") || lower.contains("romance") || lower.contains("love") -> {
-                Triple(true, "Romantic Acoustic Ballads", allSongs.filter { it.mood.contains("Romance", true) })
+                Triple(
+                    true,
+                    "Romantic Acoustic Ballads",
+                    allSongs.filter {
+                        it.mood.contains("Romance", true) ||
+                            it.mood.contains("Romantic", true) ||
+                            it.genre.contains("Romantic", true) ||
+                            it.genre.contains("Love", true)
+                    }
+                )
             }
             lower.contains("chill") || lower.contains("relax") || lower.contains("peaceful") || lower.contains("calm") -> {
                 Triple(true, "Calm & Serene Soundscapes", allSongs.filter { it.mood.contains("Chill", true) || it.mood.contains("Focus", true) })
@@ -108,9 +117,10 @@ object VoiceSearchEngine {
         }
 
         if (isMoodOrPlaylist && moodSongs.isNotEmpty()) {
+            val isExplicitPlaylistRequest = lower.contains("playlist") || lower.contains("mix") || lower.contains("make ") || lower.contains("create ")
             return VoiceSearchResult(
                 spokenQuery = trimmed,
-                intent = VoiceSearchIntent.CURATE_PLAYLIST,
+                intent = if (isExplicitPlaylistRequest) VoiceSearchIntent.CURATE_PLAYLIST else VoiceSearchIntent.MOOD_SEARCH,
                 aiResponseSummary = "Swarix AI curated \"$moodOrThemeTitle\" with ${moodSongs.size} tracks tailored to your prompt.",
                 matchedSongs = moodSongs,
                 matchedArtists = moodSongs.map { it.artist }.distinct(),

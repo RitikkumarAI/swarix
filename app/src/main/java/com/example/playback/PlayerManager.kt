@@ -166,8 +166,17 @@ class PlayerManager private constructor(private val context: Context) {
         equalizerHelper.setAudioNormalizationEnabled(enabled)
     }
 
-    private val _isDspEnabled = MutableStateFlow(false)
+    private val _isDspEnabled = MutableStateFlow(true)
     val isDspEnabled: StateFlow<Boolean> = _isDspEnabled.asStateFlow()
+
+    private val _preferredAudioQuality = MutableStateFlow("8K Ultra Studio Master (Lossless Hi-Res)")
+    val preferredAudioQuality: StateFlow<String> = _preferredAudioQuality.asStateFlow()
+
+    fun setPreferredAudioQuality(quality: String) {
+        if (quality.isNotBlank()) {
+            _preferredAudioQuality.value = quality
+        }
+    }
 
     private var playbackRetryCount = 0
     var cachedArtworkBitmap: Bitmap? = null
@@ -186,18 +195,60 @@ class PlayerManager private constructor(private val context: Context) {
 
     // Callbacks for statistics and DB history
     var onSongPlaybackCompleted: ((Song) -> Unit)? = null
-    var onPlaybackEventRecorded: ((song: Song, durationListenedMs: Long, completionPercent: Float, isSkipped: Boolean, source: String) -> Unit)? = null
+    var onPlaybackStartRecorded: ((song: Song, source: String) -> Unit)? = null
+    var onPlaybackEventRecorded: ((song: Song, durationListenedMs: Long, completionPercent: Float, isSkipped: Boolean, source: String, previousSongId: String?) -> Unit)? = null
     var currentPlaybackSource: String = "DIRECT"
+
+    private val sessionHistoryList = mutableListOf<Song>()
+    private val manualQueueIds = mutableSetOf<String>()
+    private var lastTransitionSongId: String? = null
+    private var lastOutcomeRecordedSongId: String? = null
+    private var lastOutcomeRecordedAtMs: Long = 0L
+    private var isAutoplayFetching = false
+
+    fun getSessionHistory(): List<Song> = synchronized(sessionHistoryList) { sessionHistoryList.toList() }
+
+    fun getUpcomingManualSongs(): List<Song> {
+        val q = _queue.value
+        val idx = _queueIndex.value
+        if (q.isEmpty() || idx < 0 || idx >= q.lastIndex) return emptyList()
+        return q.subList(idx + 1, q.size).filter { manualQueueIds.contains(it.id) }
+    }
+
+    fun markSongsAsManual(songIds: Collection<String>) {
+        manualQueueIds.addAll(songIds)
+    }
+
+    fun recordSessionTrack(song: Song) {
+        synchronized(sessionHistoryList) {
+            if (sessionHistoryList.lastOrNull()?.id != song.id) {
+                sessionHistoryList.add(song)
+                if (sessionHistoryList.size > 100) {
+                    sessionHistoryList.removeAt(0)
+                }
+            }
+        }
+    }
 
     fun recordTrackEnd(song: Song?, isNaturalEnd: Boolean = false) {
         val s = song ?: _currentSong.value ?: return
+        val now = System.currentTimeMillis()
+        if (lastOutcomeRecordedSongId == s.id && (now - lastOutcomeRecordedAtMs) < 2_500L) {
+            return
+        }
         val currentPos = exoPlayer.currentPosition.coerceAtLeast(0L)
         val totalDur = if (s.durationMs > 0) s.durationMs else exoPlayer.duration.coerceAtLeast(1L)
         val completion = if (totalDur > 0) (currentPos.toFloat() / totalDur.toFloat()).coerceIn(0f, 1f) else 0f
         val isSkipped = !isNaturalEnd && completion < 0.35f && currentPos < 35_000L
         val effectiveCompletion = if (isNaturalEnd) 1.0f else completion
 
-        onPlaybackEventRecorded?.invoke(s, currentPos, effectiveCompletion, isSkipped, currentPlaybackSource)
+        lastOutcomeRecordedSongId = s.id
+        lastOutcomeRecordedAtMs = now
+
+        val prevId = lastTransitionSongId
+        lastTransitionSongId = s.id
+
+        onPlaybackEventRecorded?.invoke(s, currentPos, effectiveCompletion, isSkipped, currentPlaybackSource, prevId)
         onSongPlaybackCompleted?.invoke(s)
     }
 
@@ -258,6 +309,10 @@ class PlayerManager private constructor(private val context: Context) {
                     _currentSong.value = nextSong
                     _currentPositionMs.value = 0L
                     _durationMs.value = if (nextSong.durationMs > 0) nextSong.durationMs else exoPlayer.duration.coerceAtLeast(0L)
+                    recordSessionTrack(nextSong)
+                    if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK) {
+                        onPlaybackStartRecorded?.invoke(nextSong, currentPlaybackSource)
+                    }
                     equalizerHelper.initSession(exoPlayer.audioSessionId)
                     bassHapticEngine.initSession(exoPlayer.audioSessionId)
                     bassHapticEngine.onPlaybackStateChanged(_isPlaying.value, nextSong)
@@ -268,6 +323,11 @@ class PlayerManager private constructor(private val context: Context) {
                         startFadeIn(_crossfadeSeconds.value.coerceAtMost(3))
                     } else {
                         exoPlayer.volume = 1.0f
+                    }
+
+                    // Proactively refill Up-Next recommendations when approaching queue end
+                    if (_smartAutoplayEnabled.value && _repeatMode.value == RepeatMode.OFF && newIndex >= q.size - 2) {
+                        triggerSmartAutoplay(q, advanceImmediately = false)
                     }
 
                     // Automatically cache newly started track in background for offline playback
@@ -325,11 +385,17 @@ class PlayerManager private constructor(private val context: Context) {
 
     fun toMediaItem(song: Song): MediaItem {
         val originalUriStr = song.contentUri
-        // Always enforce world-best 320 kbps Extreme Studio Quality stream if available
-        val highestQualityUri = if (originalUriStr.contains("_96.mp4")) {
-            originalUriStr.replace("_96.mp4", "_320.mp4")
-        } else if (originalUriStr.contains("_160.mp4")) {
-            originalUriStr.replace("_160.mp4", "_320.mp4")
+        val qualityLower = _preferredAudioQuality.value.lowercase()
+        val targetSuffix = when {
+            qualityLower.contains("data saver") || qualityLower.contains("64") || qualityLower.contains("96") -> "_96.mp4"
+            qualityLower.contains("standard") || qualityLower.contains("128") || qualityLower.contains("160") -> "_160.mp4"
+            else -> "_320.mp4"
+        }
+        val selectedQualityUri = if (originalUriStr.contains("_96.mp4") || originalUriStr.contains("_160.mp4") || originalUriStr.contains("_320.mp4")) {
+            originalUriStr
+                .replace("_96.mp4", targetSuffix)
+                .replace("_160.mp4", targetSuffix)
+                .replace("_320.mp4", targetSuffix)
         } else {
             originalUriStr
         }
@@ -343,7 +409,7 @@ class PlayerManager private constructor(private val context: Context) {
 
         // Prioritize local cached file for offline 0ms latency playback if present
         val cacheManager = LocalStorageCacheManager.getInstance(context)
-        val playbackUri = cacheManager.getCachedFileUri(song.id) ?: Uri.parse(highestQualityUri)
+        val playbackUri = cacheManager.getCachedFileUri(song.id) ?: Uri.parse(selectedQualityUri)
         
         // Final fallback to a reliable stream if original contentUri is invalid
         val finalUri = if (playbackUri.toString().isNotEmpty()) playbackUri else Uri.parse("https://commondatastorage.googleapis.com/codeskulptor-demos/DDR_assets/Kangaroo_MusiQue_-_The_Neverending_Story.mp3")
@@ -439,21 +505,19 @@ class PlayerManager private constructor(private val context: Context) {
     private fun getSmartNextIndex(queue: List<Song>, currentIndex: Int): Int {
         if (queue.size <= 1) return 0
         val current = _currentSong.value ?: queue.getOrNull(currentIndex)
-        val remainingIndices = queue.indices.filter { it != currentIndex }
+        val recentIds = getSessionHistory().takeLast(20).map { it.id }.toSet()
+        val unplayedIndices = queue.indices.filter { it != currentIndex && !recentIds.contains(queue[it].id) }
+        val remainingIndices = unplayedIndices.ifEmpty { queue.indices.filter { it != currentIndex } }
         if (remainingIndices.isEmpty()) return 0
         if (current == null) return remainingIndices.random()
 
         val scored = remainingIndices.map { idx ->
             idx to calculateAffinityScore(current, queue[idx])
-        }
+        }.sortedByDescending { it.second }
 
-        val maxScore = scored.maxOfOrNull { it.second } ?: 0
-        val bestPool = if (maxScore > 0) {
-            scored.filter { it.second == maxScore }.map { it.first }
-        } else {
-            remainingIndices
-        }
-        return bestPool.random()
+        // Sample randomly from top half of affinity-compatible tracks so Shuffle never locks onto 1-2 tracks
+        val topK = scored.take(maxOf(3, (scored.size + 1) / 2))
+        return topK.random().first
     }
 
     fun restoreLastPlayedSong(song: Song, newQueue: List<Song>? = null) {
@@ -489,20 +553,18 @@ class PlayerManager private constructor(private val context: Context) {
 
     fun playSong(song: Song, newQueue: List<Song>? = null) {
         val rawQueue = if (newQueue != null && newQueue.isNotEmpty()) {
-            newQueue
+            newQueue.distinctBy { it.id }
         } else if (_queue.value.none { it.id == song.id }) {
-            _queue.value + song
+            (_queue.value + song).distinctBy { it.id }
         } else {
-            _queue.value
+            _queue.value.distinctBy { it.id }
         }
 
-        // Smart Spotify-style Affinity Queue: Sort subsequent tracks by language/artist affinity
-        val effectiveQueue = if (rawQueue.size > 2) {
-            val remaining = rawQueue.filter { it.id != song.id }
-            val affinitySorted = remaining.sortedByDescending { calculateAffinityScore(song, it) }
-            listOf(song) + affinitySorted
-        } else {
+        // Preserve explicit playlist/curated order without destructively re-sorting into static loops
+        val effectiveQueue = if (rawQueue.any { it.id == song.id }) {
             rawQueue
+        } else {
+            listOf(song) + rawQueue
         }
 
         _queue.value = effectiveQueue
@@ -511,6 +573,9 @@ class PlayerManager private constructor(private val context: Context) {
         _currentSong.value = song
         _currentPositionMs.value = 0L
         _durationMs.value = song.durationMs
+
+        recordSessionTrack(song)
+        onPlaybackStartRecorded?.invoke(song, currentPlaybackSource)
 
         isFadingOut = false
 
@@ -584,7 +649,7 @@ class PlayerManager private constructor(private val context: Context) {
             } else if (_repeatMode.value == RepeatMode.ALL) {
                 exoPlayer.seekToDefaultPosition(0)
             } else if (_smartAutoplayEnabled.value) {
-                triggerSmartAutoplay(q)
+                triggerSmartAutoplay(q, advanceImmediately = true)
             }
         } else {
             var nextIndex = _queueIndex.value + 1
@@ -592,7 +657,7 @@ class PlayerManager private constructor(private val context: Context) {
                 if (_repeatMode.value == RepeatMode.ALL) {
                     nextIndex = 0
                 } else if (_smartAutoplayEnabled.value) {
-                    triggerSmartAutoplay(q)
+                    triggerSmartAutoplay(q, advanceImmediately = true)
                     return
                 } else {
                     return
@@ -604,20 +669,82 @@ class PlayerManager private constructor(private val context: Context) {
         }
     }
 
-    private fun triggerSmartAutoplay(currentQueue: List<Song>) {
+    private fun triggerSmartAutoplay(currentQueue: List<Song>, advanceImmediately: Boolean = true) {
+        if (isAutoplayFetching) return
         val lastSong = _currentSong.value ?: currentQueue.lastOrNull() ?: return
+        isAutoplayFetching = true
         scope.launch {
             try {
                 val recommendations = onAutoplayNeeded?.invoke(lastSong) ?: emptyList()
-                val unplayed = recommendations.filter { rec -> currentQueue.none { it.id == rec.id } }
+                val currentIds = _queue.value.map { it.id }.toSet()
+                val unplayed = recommendations.filter { rec ->
+                    rec.id != lastSong.id && !currentIds.contains(rec.id) && rec.isAvailable && rec.contentUri.isNotBlank()
+                }
                 if (unplayed.isNotEmpty()) {
-                    val nextToPlay = unplayed.first()
-                    addToQueue(nextToPlay)
-                    unplayed.drop(1).take(5).forEach { addToQueue(it) }
-                    playSong(nextToPlay, _queue.value)
+                    val toAppend = unplayed.take(6)
+                    toAppend.forEach { appendAutoSongToQueue(it) }
+                    if (advanceImmediately) {
+                        val nextToPlay = toAppend.first()
+                        val idx = _queue.value.indexOfFirst { it.id == nextToPlay.id }
+                        if (idx >= 0 && _gaplessPlayback.value && exoPlayer.mediaItemCount == _queue.value.size) {
+                            exoPlayer.seekToDefaultPosition(idx)
+                            exoPlayer.play()
+                        } else {
+                            playSong(nextToPlay, _queue.value)
+                        }
+                    }
                 }
             } catch (e: Exception) {
                 Log.w("PlayerManager", "Failed to trigger smart autoplay: ${e.message}")
+            } finally {
+                isAutoplayFetching = false
+            }
+        }
+    }
+
+    private fun appendAutoSongToQueue(song: Song) {
+        if (_queue.value.any { it.id == song.id }) return
+        _queue.value = _queue.value + song
+        if (_gaplessPlayback.value) {
+            exoPlayer.addMediaItem(toMediaItem(song))
+        }
+    }
+
+    /**
+     * Replaces only non-manual upcoming auto-recommended tracks without interrupting
+     * the currently playing song or overwriting manually queued items.
+     */
+    fun updateAutoRecommendedTail(currentSeedId: String, newRecommendations: List<Song>) {
+        val current = _currentSong.value ?: return
+        if (current.id != currentSeedId) return
+        val q = _queue.value
+        val curIdx = _queueIndex.value.coerceIn(0, q.lastIndex.coerceAtLeast(0))
+
+        val playedAndCurrent = q.take(curIdx + 1)
+        val upcomingManual = q.drop(curIdx + 1).filter { manualQueueIds.contains(it.id) }
+        val existingIds = (playedAndCurrent + upcomingManual).map { it.id }.toMutableSet()
+
+        val freshAuto = newRecommendations.filter { rec ->
+            rec.isAvailable && rec.contentUri.isNotBlank() && existingIds.add(rec.id)
+        }.take(8)
+
+        val updatedQueue = playedAndCurrent + upcomingManual + freshAuto
+        if (updatedQueue == q) return
+
+        _queue.value = updatedQueue
+        if (_gaplessPlayback.value) {
+            try {
+                // Keep currently playing item uninterrupted; replace trailing items in ExoPlayer
+                val currentCount = exoPlayer.mediaItemCount
+                if (curIdx + 1 < currentCount) {
+                    exoPlayer.removeMediaItems(curIdx + 1, currentCount)
+                }
+                val newTailItems = (upcomingManual + freshAuto).map { toMediaItem(it) }
+                if (newTailItems.isNotEmpty()) {
+                    exoPlayer.addMediaItems(newTailItems)
+                }
+            } catch (e: Exception) {
+                Log.w("PlayerManager", "Non-disruptive tail update error: ${e.message}")
             }
         }
     }
@@ -678,6 +805,13 @@ class PlayerManager private constructor(private val context: Context) {
     }
 
     fun addToQueue(song: Song) {
+        if (!song.isAvailable || song.contentUri.isBlank()) return
+        manualQueueIds.add(song.id)
+        val curIdx = _queueIndex.value.coerceAtLeast(0)
+        // Prevent duplicate upcoming queue entries
+        val upcomingDuplicates = _queue.value.drop(curIdx + 1).any { it.id == song.id }
+        if (upcomingDuplicates) return
+
         _queue.value = _queue.value + song
         if (_gaplessPlayback.value) {
             exoPlayer.addMediaItem(toMediaItem(song))
@@ -685,12 +819,32 @@ class PlayerManager private constructor(private val context: Context) {
     }
 
     fun playNextInQueue(song: Song) {
+        if (!song.isAvailable || song.contentUri.isBlank()) return
+        manualQueueIds.add(song.id)
         val currentList = _queue.value.toMutableList()
-        val insertIndex = (_queueIndex.value + 1).coerceIn(0, currentList.size)
+        val curIdx = _queueIndex.value.coerceAtLeast(-1)
+        // Remove duplicate in upcoming tail before inserting right after current track
+        val existingUpcomingIdx = currentList.indexOfFirst { it.id == song.id }
+        if (existingUpcomingIdx > curIdx) {
+            currentList.removeAt(existingUpcomingIdx)
+            if (_gaplessPlayback.value && existingUpcomingIdx in 0 until exoPlayer.mediaItemCount) {
+                exoPlayer.removeMediaItem(existingUpcomingIdx)
+            }
+        }
+        val insertIndex = (curIdx + 1).coerceIn(0, currentList.size)
         currentList.add(insertIndex, song)
         _queue.value = currentList
         if (_gaplessPlayback.value) {
             exoPlayer.addMediaItem(insertIndex, toMediaItem(song))
+        }
+    }
+
+    fun removeSongIdFromUpcomingQueue(songId: String) {
+        val currentList = _queue.value
+        val curIdx = _queueIndex.value.coerceAtLeast(0)
+        val targetIdx = currentList.indexOfFirst { it.id == songId }
+        if (targetIdx > curIdx) {
+            removeFromQueue(targetIdx)
         }
     }
 

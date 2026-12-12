@@ -255,6 +255,11 @@ fun SwarixApp(mainViewModel: MainViewModel) {
     val smartAutoplayEnabled by mainViewModel.smartAutoplayEnabled.collectAsStateWithLifecycle()
     val isBatchDownloading by mainViewModel.isBatchDownloading.collectAsStateWithLifecycle()
     val batchDownloadProgress by mainViewModel.batchDownloadProgress.collectAsStateWithLifecycle()
+    val personalizationEnabled by mainViewModel.personalizationEnabled.collectAsStateWithLifecycle()
+    val explorationRatePct by mainViewModel.explorationRatePct.collectAsStateWithLifecycle()
+    val userTasteProfile by mainViewModel.userTasteProfile.collectAsStateWithLifecycle()
+    val recommendationMetrics by mainViewModel.recommendationMetrics.collectAsStateWithLifecycle()
+    val soundstageMode by mainViewModel.soundstageMode.collectAsStateWithLifecycle()
     val context = androidx.compose.ui.platform.LocalContext.current
 
     var showVoiceCommandSheet by remember { mutableStateOf(false) }
@@ -344,7 +349,7 @@ fun SwarixApp(mainViewModel: MainViewModel) {
                         friendActivity = friendActivity,
                         currentPlayingSong = currentSong,
                         isPlaying = isPlaying,
-                        onSongClick = { mainViewModel.playSong(it, allSongs) },
+                        onSongClick = { mainViewModel.playSong(it) },
                         onPlaylistClick = { mainViewModel.openPlaylist(it) },
                         topArtists = topArtists,
                         onArtistSpotlightClick = { artistName, artwork ->
@@ -353,9 +358,9 @@ fun SwarixApp(mainViewModel: MainViewModel) {
                         onFriendClick = { friend ->
                             val match = allSongs.find { it.id == friend.songId || it.title.equals(friend.songTitle, ignoreCase = true) }
                             if (match != null) {
-                                mainViewModel.playSong(match, allSongs)
+                                mainViewModel.playSong(match)
                             } else if (allSongs.isNotEmpty()) {
-                                mainViewModel.playSong(allSongs.first(), allSongs)
+                                mainViewModel.playSong(allSongs.first())
                             }
                         },
                         onOpenStats = { mainViewModel.openSubScreen(SubScreen.STATS) },
@@ -407,7 +412,15 @@ fun SwarixApp(mainViewModel: MainViewModel) {
                         recentlyPlayed = recentlyPlayed,
                         onlineResults = mainViewModel.onlineSearchResults.collectAsStateWithLifecycle().value,
                         isSearchingOnline = mainViewModel.isSearchingOnline.collectAsStateWithLifecycle().value,
-                        onSongClick = { song, queue -> mainViewModel.playSong(song, queue) },
+                        userProfile = userTasteProfile,
+                        personalizationEnabled = personalizationEnabled,
+                        onSongClick = { song, queue ->
+                            mainViewModel.playSong(
+                                song = song,
+                                customQueue = queue.ifEmpty { null },
+                                sourceOverride = "SEARCH"
+                            )
+                        },
                         onArtistProfileClick = { name, artwork ->
                             mainViewModel.openArtistProfile(name, artwork)
                         },
@@ -435,7 +448,7 @@ fun SwarixApp(mainViewModel: MainViewModel) {
                                 mainViewModel.playSong(songs.first(), songs)
                             }
                         },
-                        onSongClick = { mainViewModel.playSong(it, allSongs) },
+                        onSongClick = { mainViewModel.playSong(it) },
                         onSavePlaylist = { title, songs ->
                             mainViewModel.createPlaylist(title, "Curated by Swarix AI")
                             scope.launch {
@@ -451,7 +464,7 @@ fun SwarixApp(mainViewModel: MainViewModel) {
                         playlists = playlists,
                         currentPlayingSong = currentSong,
                         isPlaying = isPlaying,
-                        onSongClick = { mainViewModel.playSong(it, allSongs) },
+                        onSongClick = { mainViewModel.playSong(it) },
                         onPlaylistClick = { mainViewModel.openPlaylist(it) },
                         onLikedSongsClick = {
                             mainViewModel.openLikedSongs()
@@ -589,6 +602,11 @@ fun SwarixApp(mainViewModel: MainViewModel) {
                         onToggleAudioNormalization = { mainViewModel.setAudioNormalizationEnabled(it) },
                         isSmartAutoplayEnabled = smartAutoplayEnabled,
                         onToggleSmartAutoplay = { mainViewModel.setSmartAutoplayEnabled(it) },
+                        isPersonalizationEnabled = personalizationEnabled,
+                        onTogglePersonalization = { mainViewModel.setPersonalizationEnabled(it) },
+                        explorationRatePct = explorationRatePct,
+                        onExplorationRateChange = { mainViewModel.setExplorationRatePct(it) },
+                        recommendationMetrics = recommendationMetrics,
                         onCheckForUpdates = { mainViewModel.checkForAppUpdates(isManual = true, context = context) },
                         onBackClick = { mainViewModel.selectTab(NavItem.HOME) }
                     )
@@ -657,7 +675,7 @@ fun SwarixApp(mainViewModel: MainViewModel) {
                         }
                     },
                     allSongs = allSongs,
-                    onSongSelected = { mainViewModel.playSong(it, allSongs) },
+                    onSongSelected = { mainViewModel.playSong(it, sourceOverride = "RECOMMENDATION") },
                     isBatterySaverEngaged = mainViewModel.isBatterySaverEngaged.collectAsStateWithLifecycle().value,
                     isDspEnabled = isDspEnabled,
                     onToggleDsp = {
@@ -674,6 +692,22 @@ fun SwarixApp(mainViewModel: MainViewModel) {
                         } else {
                             mainViewModel.cacheSong(song)
                             scope.launch { snackbarHostState.showSnackbar("Downloading \"${song.title}\" in 320kbps Original Lossless quality...") }
+                        }
+                    },
+                    userProfile = userTasteProfile,
+                    sessionHistory = mainViewModel.playerManager.getSessionHistory(),
+                    personalizationEnabled = personalizationEnabled,
+                    onDislikeSong = { disliked ->
+                        mainViewModel.dislikeSong(disliked)
+                        scope.launch {
+                            snackbarHostState.showSnackbar("Won't recommend \"${disliked.title}\" again")
+                        }
+                    },
+                    selectedSoundstageMode = soundstageMode,
+                    onSoundstageModeSelected = { mode ->
+                        mainViewModel.selectSoundstageMode(mode)
+                        scope.launch {
+                            snackbarHostState.showSnackbar("Soundstage locked to: $mode")
                         }
                     }
                 )

@@ -14,7 +14,19 @@ data class Song(
     val isFavorite: Boolean = false,
     val playCount: Int = 0,
     val dateAdded: Long = System.currentTimeMillis(),
-    val isLocal: Boolean = false
+    val isLocal: Boolean = false,
+    val language: String = "",
+    val subgenre: String = "",
+    val bpm: Float? = null,
+    val energy: Float? = null,
+    val danceability: Float? = null,
+    val acousticness: Float? = null,
+    val instrumentalness: Float? = null,
+    val valence: Float? = null,
+    val loudnessDb: Float? = null,
+    val releaseYear: Int? = null,
+    val vocalStyle: String = "",
+    val isAvailable: Boolean = true
 ) {
     val formattedDuration: String
         get() {
@@ -54,7 +66,7 @@ data class EqualizerState(
     val bandLevels: List<Int> = listOf(6, 5, 3, 2, 1, 2, 4, 6, 8, 9), // 10 bands: 31Hz, 62Hz, 125Hz, 250Hz, 500Hz, 1kHz, 2kHz, 4kHz, 8kHz, 16kHz
     val bassBoost: Int = 80, // 0 to 100
     val virtualizer: Int = 60, // 0 to 100
-    val isAutoGenreEnabled: Boolean = true,
+    val isAutoGenreEnabled: Boolean = false,
     val detectedGenre: String = "8K Master Dynamic"
 )
 

@@ -141,20 +141,21 @@ class MoodRadioViewModel(application: Application) : AndroidViewModel(applicatio
         val cachedIds = aiCache.getCachedPlaylistForMood(mood)
         val cachedSongs = library.filter { it.id in cachedIds }
 
-        val rawFinalSongs = if (cachedSongs.isNotEmpty()) {
+        val rawFinalSongs = if (cachedSongs.isNotEmpty() && cachedSongs.size >= 5) {
             cachedSongs
         } else {
-            // Intelligent local acoustic match
-            val localMatches = library.filter {
-                it.mood.contains(mood, ignoreCase = true) ||
-                it.genre.contains(mood, ignoreCase = true) ||
-                it.title.contains(mood, ignoreCase = true)
-            }
-            if (localMatches.isNotEmpty()) {
-                localMatches.take(15)
-            } else {
-                library.shuffled().take(10)
-            }
+            // Hybrid AI Mood Radio fallback with anti-repetition
+            val recent50 = try { database.musicDao().getDistinctRecentPlayedSongIds(50) } catch (_: Exception) { emptyList() }
+            val profile = try {
+                com.example.core.recommendation.UserTasteProfileService.getOrBuildProfile(database.musicDao(), library)
+            } catch (_: Exception) { null }
+            val ctx = com.example.core.recommendation.RecommendationContext(
+                recentHistory50Ids = recent50,
+                userProfile = profile,
+                radioMode = com.example.core.recommendation.RadioMode.MOOD_RADIO,
+                explicitMood = mood
+            )
+            com.example.core.recommendation.SmartRecommendationEngine.recommendForContext(library, ctx, limit = 15)
         }
         val finalSongs = deduplicatePlaylist(rawFinalSongs)
 

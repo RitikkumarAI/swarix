@@ -67,6 +67,7 @@ import coil.compose.AsyncImage
 import com.example.core.model.Artist
 import com.example.core.model.Playlist
 import com.example.core.model.Song
+import com.example.core.recommendation.UserTasteProfile
 import com.example.core.voice.VoiceSearchEngine
 import com.example.core.voice.VoiceSearchResult
 import com.example.ui.components.SongRowItem
@@ -91,6 +92,8 @@ fun SearchScreen(
     recentlyPlayed: List<Song> = emptyList(),
     onlineResults: List<Song> = emptyList(),
     isSearchingOnline: Boolean = false,
+    userProfile: UserTasteProfile? = null,
+    personalizationEnabled: Boolean = true,
     onSongClick: (Song, List<Song>) -> Unit,
     onArtistClick: (String) -> Unit,
     onArtistProfileClick: ((String, String) -> Unit)? = null,
@@ -192,13 +195,13 @@ fun SearchScreen(
         recentlyPlayed.take(8)
     }
 
-    val recommendedSongs = remember(allSongs) {
-        val anchor = allSongs.firstOrNull()
-        if (anchor != null) {
-            SmartRecommendationEngine.getRankedRecommendations(
-                baseSong = anchor,
+    val recommendedSongs = remember(allSongs, recentlyPlayed, userProfile, personalizationEnabled) {
+        if (allSongs.isNotEmpty()) {
+            SmartRecommendationEngine.getPersonalizedRecommendations(
                 pool = allSongs,
-                filter = RecommendationFilter.ALL,
+                userProfile = userProfile,
+                sessionHistory = recentlyPlayed,
+                personalizationEnabled = personalizationEnabled,
                 limit = 8
             )
         } else {
@@ -386,7 +389,7 @@ fun SearchScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { onSongClick(song, recentDisplaySongs) }
+                        .clickable { onSongClick(song, emptyList()) }
                         .padding(horizontal = 16.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -486,7 +489,7 @@ fun SearchScreen(
                             modifier = Modifier
                                 .width(136.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .clickable { onSongClick(recSong, recommendedSongs) }
+                                .clickable { onSongClick(recSong, emptyList()) }
                                 .testTag("rec_song_${recSong.id}"),
                             color = colors.elevatedSurface
                         ) {
@@ -984,7 +987,7 @@ fun SearchScreen(
                     SongRowItem(
                         song = song,
                         isPlaying = song.id == currentPlayingSong?.id && isPlaying,
-                        onSongClick = { onSongClick(song, displaySongs) },
+                        onSongClick = { onSongClick(song, emptyList()) },
                         onFavoriteToggle = { onFavoriteToggle(song) }
                     )
                 }
@@ -1191,7 +1194,7 @@ fun SearchScreen(
                 SongRowItem(
                     song = song,
                     isPlaying = song.id == currentPlayingSong?.id && isPlaying,
-                    onSongClick = { onSongClick(song, allSongs) },
+                    onSongClick = { onSongClick(song, emptyList()) },
                     onFavoriteToggle = { onFavoriteToggle(song) }
                 )
             }

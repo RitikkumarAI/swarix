@@ -158,4 +158,57 @@ interface MusicDao {
         ORDER BY uls.createdAt DESC
     """)
     fun getUserLikedSongs(userId: String): Flow<List<SongEntity>>
+
+    // User Interactions
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertInteraction(interaction: UserInteractionEntity)
+
+    @Query("SELECT * FROM user_interactions WHERE userId = :userId ORDER BY timestamp DESC LIMIT :limit")
+    suspend fun getRecentInteractions(userId: String = "local_user", limit: Int = 500): List<UserInteractionEntity>
+
+    @Query("DELETE FROM user_interactions")
+    suspend fun clearInteractions()
+
+    // Disliked Songs
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertDislikedSong(disliked: UserDislikedSongEntity)
+
+    @Query("DELETE FROM user_disliked_songs WHERE userId = :userId AND songId = :songId")
+    suspend fun deleteDislikedSong(userId: String, songId: String)
+
+    @Query("SELECT songId FROM user_disliked_songs WHERE userId = :userId")
+    suspend fun getDislikedSongIds(userId: String = "local_user"): List<String>
+
+    @Query("SELECT songId FROM user_disliked_songs WHERE userId = :userId")
+    fun observeDislikedSongIds(userId: String = "local_user"): Flow<List<String>>
+
+    // Sequential Song Transitions
+    @Query("SELECT * FROM song_transitions WHERE fromSongId = :fromSongId AND toSongId = :toSongId LIMIT 1")
+    suspend fun getTransition(fromSongId: String, toSongId: String): SongTransitionEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertTransition(transition: SongTransitionEntity)
+
+    @Query("SELECT * FROM song_transitions WHERE fromSongId = :fromSongId ORDER BY transitionCount DESC LIMIT :limit")
+    suspend fun getNextTransitionsForSong(fromSongId: String, limit: Int = 25): List<SongTransitionEntity>
+
+    @Query("SELECT * FROM song_transitions ORDER BY lastTransitionAt DESC LIMIT :limit")
+    suspend fun getAllRecentTransitions(limit: Int = 500): List<SongTransitionEntity>
+
+    // Recommendation Feedback & Quality Telemetry
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertRecommendationFeedback(feedback: RecommendationFeedbackEntity)
+
+    @Query("SELECT * FROM recommendation_feedback ORDER BY timestamp DESC LIMIT :limit")
+    suspend fun getRecentRecommendationFeedback(limit: Int = 500): List<RecommendationFeedbackEntity>
+
+    // Batch / Co-occurrence helpers
+    @Query("SELECT * FROM playlist_songs")
+    suspend fun getAllPlaylistCrossRefs(): List<PlaylistSongCrossRef>
+
+    @Query("SELECT DISTINCT songId FROM playback_history ORDER BY playedAt DESC LIMIT :limit")
+    suspend fun getDistinctRecentPlayedSongIds(limit: Int = 50): List<String>
+
+    @Query("SELECT * FROM songs WHERE language = :language AND isAvailable = 1 LIMIT :limit")
+    suspend fun getSongsByLanguageOnce(language: String, limit: Int = 100): List<SongEntity>
 }

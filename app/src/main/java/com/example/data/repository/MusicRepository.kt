@@ -14,12 +14,20 @@ import com.example.core.model.GenreStats
 import com.example.core.model.ListeningStats
 import com.example.core.model.Playlist
 import com.example.core.model.Song
+import com.example.core.recommendation.InteractionEventType
+import com.example.core.recommendation.LanguageRecommendationService
+import com.example.core.recommendation.ListeningHistoryService
+import com.example.core.recommendation.RecommendationFeedbackService
+import com.example.core.recommendation.RecommendationQualityMetrics
+import com.example.core.recommendation.UserTasteProfile
+import com.example.core.recommendation.UserTasteProfileService
 import com.example.data.local.EqualizerPresetEntity
 import com.example.data.local.PlaybackHistoryEntity
 import com.example.data.local.PlaylistEntity
 import com.example.data.local.PlaylistSongCrossRef
 import com.example.data.local.SearchQueryEntity
 import com.example.data.local.SongEntity
+import com.example.data.local.UserDislikedSongEntity
 import com.example.data.local.UserLikedSongEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -94,10 +102,32 @@ class MusicRepository(
 
             if (newFav) {
                 musicDao.insertUserLikedSong(UserLikedSongEntity(userId = "local_user", songId = song.id))
+                musicDao.deleteDislikedSong("local_user", song.id)
+                ListeningHistoryService.recordInteractionEvent(musicDao, song, eventType = InteractionEventType.LIKE, source = "FAVORITE")
+                RecommendationFeedbackService.logFeedback(musicDao, seedSongId = "", recommendedSongId = song.id, action = "LIKED")
             } else {
                 musicDao.deleteUserLikedSong("local_user", song.id)
+                UserTasteProfileService.invalidateCache()
             }
         }
+    }
+
+    val dislikedSongIds: Flow<List<String>> = musicDao.observeDislikedSongIds("local_user").flowOn(Dispatchers.IO)
+
+    suspend fun toggleDislike(song: Song, isCurrentlyDisliked: Boolean? = null): Boolean = withContext(Dispatchers.IO) {
+        val currentlyDisliked = isCurrentlyDisliked ?: musicDao.getDislikedSongIds("local_user").contains(song.id)
+        val newDislike = !currentlyDisliked
+        if (newDislike) {
+            musicDao.insertDislikedSong(UserDislikedSongEntity(userId = "local_user", songId = song.id))
+            musicDao.deleteUserLikedSong("local_user", song.id)
+            musicDao.updateFavorite(song.id, false)
+            ListeningHistoryService.recordInteractionEvent(musicDao, song, eventType = InteractionEventType.DISLIKE, source = "FEEDBACK")
+            RecommendationFeedbackService.logFeedback(musicDao, seedSongId = "", recommendedSongId = song.id, action = "DISLIKED")
+        } else {
+            musicDao.deleteDislikedSong("local_user", song.id)
+            UserTasteProfileService.invalidateCache()
+        }
+        newDislike
     }
 
     suspend fun toggleFavorite(songId: String, isCurrentlyFavorite: Boolean) {
@@ -160,27 +190,96 @@ class MusicRepository(
         }
     }
 
+    suspend fun recordPlaybackStart(song: Song, source: String = "DIRECT") {
+        withContext(Dispatchers.IO) {
+            ListeningHistoryService.recordPlaybackStart(musicDao, song, source)
+        }
+    }
+
     suspend fun recordPlayback(
         songId: String,
         durationListenedMs: Long = 0L,
         completionPercent: Float = 0f,
         isSkipped: Boolean = false,
-        source: String = "DIRECT"
+        source: String = "DIRECT",
+        previousSongId: String? = null
     ) {
         withContext(Dispatchers.IO) {
-            musicDao.incrementPlayCount(songId)
-            musicDao.insertHistory(
-                PlaybackHistoryEntity(
-                    songId = songId,
-                    playedAt = System.currentTimeMillis(),
+            val song = musicDao.getSongById(songId)?.toDomain()
+            if (song != null) {
+                ListeningHistoryService.recordTrackOutcome(
+                    musicDao = musicDao,
+                    song = song,
+                    previousSongId = previousSongId,
                     durationListenedMs = durationListenedMs,
                     completionPercent = completionPercent,
                     isSkipped = isSkipped,
                     source = source
                 )
-            )
+            } else {
+                musicDao.incrementPlayCount(songId)
+                musicDao.insertHistory(
+                    PlaybackHistoryEntity(
+                        songId = songId,
+                        playedAt = System.currentTimeMillis(),
+                        durationListenedMs = durationListenedMs,
+                        completionPercent = completionPercent,
+                        isSkipped = isSkipped,
+                        source = source,
+                        sessionId = ListeningHistoryService.getActiveSessionId()
+                    )
+                )
+            }
         }
     }
+
+    suspend fun recordInteractionEvent(song: Song?, artistName: String = "", eventType: InteractionEventType, source: String = "UI") {
+        withContext(Dispatchers.IO) {
+            ListeningHistoryService.recordInteractionEvent(musicDao, song, artistName, eventType, source)
+        }
+    }
+
+    suspend fun logRecommendationFeedback(
+        seedSongId: String,
+        recommendedSongId: String,
+        action: String,
+        score: Double = 0.0,
+        filterMode: String = "ALL"
+    ) {
+        RecommendationFeedbackService.logFeedback(
+            musicDao = musicDao,
+            seedSongId = seedSongId,
+            recommendedSongId = recommendedSongId,
+            action = action,
+            score = score,
+            filterMode = filterMode
+        )
+    }
+
+    suspend fun getUserTasteProfile(
+        allSongs: List<Song>,
+        preferredMoods: Set<String> = emptySet(),
+        preferredLanguages: Set<String> = emptySet(),
+        forceRefresh: Boolean = false
+    ): UserTasteProfile {
+        return UserTasteProfileService.getOrBuildProfile(
+            musicDao = musicDao,
+            allSongs = allSongs,
+            preferredMoods = preferredMoods,
+            preferredLanguages = preferredLanguages,
+            forceRefresh = forceRefresh
+        )
+    }
+
+    suspend fun getRecentHistorySongIds(limit: Int = 50): List<String> = withContext(Dispatchers.IO) {
+        musicDao.getDistinctRecentPlayedSongIds(limit)
+    }
+
+    suspend fun getQualityMetrics(allSongs: List<Song>): RecommendationQualityMetrics {
+        return RecommendationFeedbackService.computeQualityMetrics(musicDao, allSongs)
+    }
+
+    fun getMusicDao(): MusicDao = musicDao
 
     suspend fun getRepeatedlySkippedSongIds(): List<String> = withContext(Dispatchers.IO) {
         musicDao.getRepeatedlySkippedSongIds()
@@ -209,18 +308,24 @@ class MusicRepository(
     suspend fun addSongToPlaylist(playlistId: Long, songId: String) {
         withContext(Dispatchers.IO) {
             musicDao.addSongToPlaylist(PlaylistSongCrossRef(playlistId = playlistId, songId = songId))
+            val song = musicDao.getSongById(songId)?.toDomain()
+            ListeningHistoryService.recordInteractionEvent(musicDao, song, eventType = InteractionEventType.PLAYLIST_ADD, source = "PLAYLIST")
         }
     }
 
     suspend fun removeSongFromPlaylist(playlistId: Long, songId: String) {
         withContext(Dispatchers.IO) {
             musicDao.removeSongFromPlaylist(playlistId, songId)
+            val song = musicDao.getSongById(songId)?.toDomain()
+            ListeningHistoryService.recordInteractionEvent(musicDao, song, eventType = InteractionEventType.PLAYLIST_REMOVE, source = "PLAYLIST")
         }
     }
 
     suspend fun clearHistory() {
         withContext(Dispatchers.IO) {
             musicDao.clearHistory()
+            musicDao.clearInteractions()
+            UserTasteProfileService.invalidateCache()
         }
     }
 
@@ -322,10 +427,17 @@ class MusicRepository(
                 }
             }
 
-            // Always ensure liked songs relationship is populated for all favorited songs
+            // Always ensure liked songs relationship & inferred language index are populated
             val allCurrent = musicDao.getAllSongsOnce()
             allCurrent.filter { it.isFavorite }.forEach { s ->
                 musicDao.insertUserLikedSong(UserLikedSongEntity(userId = "local_user", songId = s.id))
+            }
+            val needsLangUpdate = allCurrent.filter { it.language.isBlank() }.mapNotNull { entity ->
+                val inferred = LanguageRecommendationService.inferLanguage(entity.toDomain())
+                if (inferred != "Unknown") entity.copy(language = inferred) else null
+            }
+            if (needsLangUpdate.isNotEmpty()) {
+                musicDao.insertSongs(needsLangUpdate)
             }
         }
     }
@@ -957,7 +1069,19 @@ Breathe and concentrate""".trimIndent(),
             isFavorite = isFavorite,
             playCount = playCount,
             dateAdded = dateAdded,
-            isLocal = isLocal
+            isLocal = isLocal,
+            language = language,
+            subgenre = subgenre,
+            bpm = bpm,
+            energy = energy,
+            danceability = danceability,
+            acousticness = acousticness,
+            instrumentalness = instrumentalness,
+            valence = valence,
+            loudnessDb = loudnessDb,
+            releaseYear = releaseYear,
+            vocalStyle = vocalStyle,
+            isAvailable = isAvailable
         )
     }
 
@@ -976,7 +1100,19 @@ Breathe and concentrate""".trimIndent(),
             isFavorite = isFavorite,
             playCount = playCount,
             dateAdded = dateAdded,
-            isLocal = isLocal
+            isLocal = isLocal,
+            language = language,
+            subgenre = subgenre,
+            bpm = bpm,
+            energy = energy,
+            danceability = danceability,
+            acousticness = acousticness,
+            instrumentalness = instrumentalness,
+            valence = valence,
+            loudnessDb = loudnessDb,
+            releaseYear = releaseYear,
+            vocalStyle = vocalStyle,
+            isAvailable = isAvailable
         )
     }
 
