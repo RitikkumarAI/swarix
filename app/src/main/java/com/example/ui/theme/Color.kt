@@ -2,17 +2,17 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Primary Dark Theme Tokens (from Swarix Specification)
-val DarkMainBackground = Color(0xFF0B0D0C)
-val DarkSecondaryBackground = Color(0xFF121513)
-val DarkSurface = Color(0xFF191D19)
-val DarkElevatedSurface = Color(0xFF222720)
-val DarkPrimaryText = Color(0xFFF5F1E8)
-val DarkSecondaryText = Color(0xFFB9B9AD)
-val DarkMutedText = Color(0xFF85887E)
-val DarkPrimaryAccent = Color(0xFFD7BC83) // Warm Gold
-val DarkSecondaryAccent = Color(0xFFA7B49A) // Muted Olive
-val DarkDivider = Color(0xFF30352F)
+// Primary Dark Theme Tokens (Luxury Obsidian + Champagne Gold Liquid-Glass)
+val DarkMainBackground = Color(0xFF080A0D)
+val DarkSecondaryBackground = Color(0xFF0E1217)
+val DarkSurface = Color(0xFF141820)
+val DarkElevatedSurface = Color(0xFF1C222C)
+val DarkPrimaryText = Color(0xFFF6F4EE)
+val DarkSecondaryText = Color(0xFFA8ACB8)
+val DarkMutedText = Color(0xFF707582)
+val DarkPrimaryAccent = Color(0xFFE5C07B) // Champagne Gold
+val DarkSecondaryAccent = Color(0xFFC8A45D) // Rich Gold
+val DarkDivider = Color(0xFF252A36)
 val DarkError = Color(0xFFCF6D68)
 val DarkSuccess = Color(0xFF8DAA86)
 

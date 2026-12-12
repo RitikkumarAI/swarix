@@ -39,8 +39,8 @@ class AudioFocusManager(
                 }
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
-                Log.d(TAG, "AudioFocus LOSS_TRANSIENT_CAN_DUCK: Lowering volume to 0.2f")
-                setVolume(0.2f)
+                Log.d(TAG, "AudioFocus LOSS_TRANSIENT_CAN_DUCK: Gently lowering volume to 0.45f")
+                setVolume(0.45f)
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
                 Log.d(TAG, "AudioFocus LOSS_TRANSIENT: Pausing playback temporarily.")

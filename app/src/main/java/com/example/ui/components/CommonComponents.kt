@@ -188,21 +188,21 @@ fun SwarixBottomNavigation(
     val colors = LocalSwarixColors.current
     val isDark = colors.mainBackground.luminance() < 0.5f
 
-    val glassShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+    val glassShape = RoundedCornerShape(28.dp)
 
-    // Liquid Glass frosted background with layered translucent refraction
+    // Floating Liquid Glass frosted dome with layered translucent refraction
     val glassBackground = Brush.verticalGradient(
         colors = if (isDark) {
             listOf(
-                colors.elevatedSurface.copy(alpha = 0.85f),
-                colors.mainBackground.copy(alpha = 0.76f),
-                colors.mainBackground.copy(alpha = 0.92f)
+                Color(0xFF1F2530).copy(alpha = 0.88f),
+                Color(0xFF12161E).copy(alpha = 0.94f),
+                Color(0xFF0C0F14).copy(alpha = 0.96f)
             )
         } else {
             listOf(
-                Color.White.copy(alpha = 0.92f),
-                colors.mainBackground.copy(alpha = 0.82f),
-                colors.elevatedSurface.copy(alpha = 0.88f)
+                Color.White.copy(alpha = 0.94f),
+                colors.mainBackground.copy(alpha = 0.88f),
+                colors.elevatedSurface.copy(alpha = 0.92f)
             )
         }
     )
@@ -211,15 +211,15 @@ fun SwarixBottomNavigation(
     val glassBorderBrush = Brush.verticalGradient(
         colors = if (isDark) {
             listOf(
-                Color.White.copy(alpha = 0.32f),
-                colors.primaryAccent.copy(alpha = 0.25f),
-                Color.Transparent
+                Color.White.copy(alpha = 0.30f),
+                colors.primaryAccent.copy(alpha = 0.22f),
+                Color.White.copy(alpha = 0.06f)
             )
         } else {
             listOf(
                 Color.White.copy(alpha = 0.95f),
                 colors.primaryAccent.copy(alpha = 0.35f),
-                Color.White.copy(alpha = 0.20f)
+                Color.White.copy(alpha = 0.25f)
             )
         }
     )
@@ -227,6 +227,8 @@ fun SwarixBottomNavigation(
     Surface(
         modifier = modifier
             .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 10.dp, vertical = 6.dp)
             .clip(glassShape)
             .border(width = 1.dp, brush = glassBorderBrush, shape = glassShape),
         color = Color.Transparent,
@@ -242,13 +244,13 @@ fun SwarixBottomNavigation(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(1.5.dp)
+                    .height(1.dp)
                     .background(
                         Brush.horizontalGradient(
                             colors = listOf(
                                 Color.Transparent,
                                 if (isDark) Color.White.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.90f),
-                                colors.primaryAccent.copy(alpha = 0.60f),
+                                colors.primaryAccent.copy(alpha = 0.55f),
                                 if (isDark) Color.White.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.90f),
                                 Color.Transparent
                             )
@@ -257,7 +259,7 @@ fun SwarixBottomNavigation(
             )
 
             NavigationBar(
-                modifier = Modifier.navigationBarsPadding(),
+                modifier = Modifier.height(66.dp),
                 containerColor = Color.Transparent,
                 tonalElevation = 0.dp
             ) {
@@ -267,24 +269,46 @@ fun SwarixBottomNavigation(
                         selected = isSelected,
                         onClick = { onItemSelected(item) },
                         icon = {
-                            Icon(
-                                imageVector = item.icon,
-                                contentDescription = item.label,
-                                modifier = Modifier.size(24.dp)
-                            )
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                if (isSelected) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                Brush.radialGradient(
+                                                    colors = listOf(
+                                                        colors.primaryAccent.copy(alpha = 0.36f),
+                                                        colors.primaryAccent.copy(alpha = 0.08f),
+                                                        Color.Transparent
+                                                    )
+                                                )
+                                            )
+                                    )
+                                }
+                                Icon(
+                                    imageVector = item.icon,
+                                    contentDescription = item.label,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
                         },
                         label = {
                             Text(
                                 text = item.label,
                                 style = MaterialTheme.typography.labelSmall,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1
                             )
                         },
                         colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = if (isDark) colors.mainBackground else Color.White,
+                            selectedIconColor = colors.primaryAccent,
                             selectedTextColor = colors.primaryAccent,
-                            indicatorColor = colors.primaryAccent,
-                            unselectedIconColor = colors.mutedText,
+                            indicatorColor = Color.Transparent,
+                            unselectedIconColor = colors.secondaryText,
                             unselectedTextColor = colors.mutedText
                         ),
                         modifier = Modifier.testTag("nav_${item.name.lowercase()}")
@@ -426,30 +450,31 @@ fun MiniPlayer(
     var hasTriggeredSwipe by remember { mutableStateOf(false) }
 
     val isDark = colors.mainBackground.luminance() < 0.5f
-    val miniPlayerShape = RoundedCornerShape(18.dp)
+    val miniPlayerShape = RoundedCornerShape(22.dp)
     val miniPlayerGlassBg = Brush.verticalGradient(
         colors = if (isDark) {
             listOf(
-                colors.elevatedSurface.copy(alpha = 0.94f),
-                colors.surface.copy(alpha = 0.88f)
+                Color(0xFF1F2531).copy(alpha = 0.90f),
+                Color(0xFF131720).copy(alpha = 0.95f)
             )
         } else {
             listOf(
-                Color.White.copy(alpha = 0.95f),
-                colors.elevatedSurface.copy(alpha = 0.90f)
+                Color.White.copy(alpha = 0.96f),
+                colors.elevatedSurface.copy(alpha = 0.92f)
             )
         }
     )
     val miniPlayerBorder = Brush.verticalGradient(
         colors = if (isDark) {
             listOf(
-                Color.White.copy(alpha = 0.22f),
-                colors.divider.copy(alpha = 0.40f)
+                Color.White.copy(alpha = 0.28f),
+                colors.primaryAccent.copy(alpha = 0.16f),
+                Color.White.copy(alpha = 0.06f)
             )
         } else {
             listOf(
                 Color.White,
-                colors.divider.copy(alpha = 0.60f)
+                colors.divider.copy(alpha = 0.65f)
             )
         }
     )
@@ -606,40 +631,55 @@ fun MiniPlayer(
                             }
                         }
 
-                        // Controls
+                        // Controls: Previous + Glowing Champagne Play/Pause Ring + Next
                         IconButton(
                             onClick = {
                                 HapticFeedbackHelper.triggerClick(view)
                                 onPreviousClick()
                             },
                             modifier = Modifier
-                                .size(36.dp)
+                                .size(32.dp)
                                 .testTag("mini_player_previous")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.SkipPrevious,
                                 contentDescription = "Previous",
                                 tint = colors.secondaryText,
-                                modifier = Modifier.size(24.dp)
+                                modifier = Modifier.size(22.dp)
                             )
                         }
 
-                        IconButton(
-                            onClick = {
-                                HapticFeedbackHelper.triggerClick(view)
-                                onPlayPauseClick()
-                            },
+                        Spacer(modifier = Modifier.width(2.dp))
+
+                        Box(
+                            contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .size(38.dp)
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.radialGradient(
+                                        colors = listOf(
+                                            colors.primaryAccent.copy(alpha = 0.22f),
+                                            Color.Transparent
+                                        )
+                                    )
+                                )
+                                .border(1.5.dp, colors.primaryAccent.copy(alpha = 0.85f), CircleShape)
+                                .clickable {
+                                    HapticFeedbackHelper.triggerClick(view)
+                                    onPlayPauseClick()
+                                }
                                 .testTag("mini_player_play_pause")
                         ) {
                             Icon(
                                 imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                                 contentDescription = if (isPlaying) "Pause" else "Play",
-                                tint = colors.primaryText,
-                                modifier = Modifier.size(26.dp)
+                                tint = colors.primaryAccent,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
+
+                        Spacer(modifier = Modifier.width(2.dp))
 
                         IconButton(
                             onClick = {
@@ -647,14 +687,14 @@ fun MiniPlayer(
                                 onNextClick()
                             },
                             modifier = Modifier
-                                .size(36.dp)
+                                .size(32.dp)
                                 .testTag("mini_player_next")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.SkipNext,
                                 contentDescription = "Next",
-                                tint = colors.secondaryText,
-                                modifier = Modifier.size(24.dp)
+                                tint = colors.primaryText,
+                                modifier = Modifier.size(22.dp)
                             )
                         }
                     }
@@ -666,7 +706,7 @@ fun MiniPlayer(
                             .fillMaxWidth()
                             .height(2.5.dp),
                         color = colors.primaryAccent,
-                        trackColor = colors.divider
+                        trackColor = Color.White.copy(alpha = 0.08f)
                     )
                 }
             }

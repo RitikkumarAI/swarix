@@ -11,12 +11,15 @@ import com.example.core.model.Song
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.util.concurrent.Executors
 import kotlin.math.hypot
 
 enum class HapticIntensity(val label: String, val amplitudeMultiplier: Float, val durationMs: Long) {
@@ -97,12 +100,18 @@ class BassHapticEngine(private val context: Context) {
     private var runningBassAverage = 25f
     private var beatJob: Job? = null
     private val scope = CoroutineScope(Dispatchers.Default)
+    private val visualizerDispatcher = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "Swarix-Visualizer").apply { isDaemon = true }
+    }.asCoroutineDispatcher()
+    private val visualizerScope = CoroutineScope(SupervisorJob() + visualizerDispatcher)
 
     fun initSession(audioSessionId: Int) {
         if (audioSessionId == 0) return
         currentSessionId = audioSessionId
         if (_isEnabled.value) {
-            attachVisualizer(audioSessionId)
+            visualizerScope.launch {
+                attachVisualizer(audioSessionId)
+            }
         }
     }
 
@@ -149,10 +158,10 @@ class BassHapticEngine(private val context: Context) {
         _isEnabled.value = enabled
         if (!enabled) {
             stopRhythmicBassSync()
-            releaseVisualizer()
+            visualizerScope.launch { releaseVisualizer() }
         } else {
             if (currentSessionId != 0 && visualizer == null) {
-                attachVisualizer(currentSessionId)
+                visualizerScope.launch { attachVisualizer(currentSessionId) }
             }
             if (isPlaying && visualizer == null) {
                 startRhythmicBassSync(currentSong)
@@ -267,7 +276,7 @@ class BassHapticEngine(private val context: Context) {
 
     fun release() {
         stopRhythmicBassSync()
-        releaseVisualizer()
+        visualizerScope.launch { releaseVisualizer() }
     }
 
     private fun releaseVisualizer() {

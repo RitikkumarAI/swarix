@@ -299,7 +299,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), setOf("Chill", "Romance", "Focus"))
 
     val audioNormalizationEnabled: StateFlow<Boolean> = preferences.audioNormalizationEnabled
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     val smartAutoplayEnabled: StateFlow<Boolean> = preferences.smartAutoplayEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)

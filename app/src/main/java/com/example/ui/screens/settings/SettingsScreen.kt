@@ -1,12 +1,15 @@
 package com.example.ui.screens.settings
 
 import com.example.BuildConfig
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -32,15 +35,20 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Help
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -60,7 +68,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
@@ -630,93 +644,180 @@ fun SettingsScreen(
         )
     }
 
-    Column(
+    val isDark = colors.mainBackground.luminance() < 0.5f
+
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(colors.mainBackground)
-            .systemBarsPadding()
     ) {
-        // Header
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(
-                onClick = onBackClick,
-                modifier = Modifier.testTag("settings_back_button")
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
-                    tint = colors.primaryText
+        // Subtle Ambient Obsidian + Champagne Liquid-Glass light wave glow background
+        if (isDark) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val w = size.width
+                val h = size.height
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color(0xFFE5C07B).copy(alpha = 0.10f),
+                            Color(0xFF425474).copy(alpha = 0.06f),
+                            Color.Transparent
+                        ),
+                        center = Offset(w * 0.85f, h * 0.14f),
+                        radius = w * 0.9f
+                    ),
+                    center = Offset(w * 0.85f, h * 0.14f),
+                    radius = w * 0.9f
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color(0xFF4F6488).copy(alpha = 0.11f),
+                            Color(0xFFE5C07B).copy(alpha = 0.05f),
+                            Color.Transparent
+                        ),
+                        center = Offset(w * 0.15f, h * 0.62f),
+                        radius = w * 0.85f
+                    ),
+                    center = Offset(w * 0.15f, h * 0.62f),
+                    radius = w * 0.85f
+                )
+                val wavePath = Path().apply {
+                    moveTo(0f, h * 0.16f)
+                    cubicTo(w * 0.35f, h * 0.08f, w * 0.65f, h * 0.24f, w, h * 0.12f)
+                }
+                drawPath(
+                    path = wavePath,
+                    brush = Brush.horizontalGradient(
+                        listOf(Color.Transparent, Color.White.copy(alpha = 0.14f), Color(0xFFE5C07B).copy(alpha = 0.22f), Color.Transparent)
+                    ),
+                    style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
                 )
             }
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = "Settings",
-                style = MaterialTheme.typography.titleLarge.copy(
-                    fontWeight = FontWeight.Bold,
-                    color = colors.primaryText
-                )
-            )
         }
 
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .systemBarsPadding()
         ) {
-            // Profile Card (Clickable to Edit Name & Avatar)
-            item {
-                Surface(
+            // Header
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .clickable { showEditProfileDialog = true },
-                    color = colors.elevatedSurface
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(if (isDark) Color.White.copy(alpha = 0.07f) else colors.surface)
+                        .border(1.dp, Color.White.copy(alpha = if (isDark) 0.18f else 0.5f), CircleShape)
+                        .clickable { onBackClick() }
+                        .testTag("settings_back_button"),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tint = colors.primaryText,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Text(
+                    text = "Settings",
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontWeight = FontWeight.Bold,
+                        color = colors.primaryText
+                    )
+                )
+            }
+
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                // Luxury Profile Hero Card (Avatar with halo glow + Golden Crown badge)
+                item {
+                    GlassSettingsCard(
+                        cornerRadius = 24.dp,
+                        onClick = { showEditProfileDialog = true }
                     ) {
-                        Box(
+                        Row(
                             modifier = Modifier
-                                .size(56.dp)
-                                .clip(CircleShape)
-                                .background(colors.primaryAccent.copy(alpha = 0.2f))
-                                .border(1.5.dp, Color(0xFF1ED760), CircleShape),
-                            contentAlignment = Alignment.Center
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            AsyncImage(
-                                model = userAvatar,
-                                contentDescription = "Profile Avatar",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .clip(CircleShape)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = userName,
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = colors.primaryText
+                            Box(modifier = Modifier.size(62.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(60.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.primaryAccent.copy(alpha = 0.18f))
+                                        .border(
+                                            width = 2.dp,
+                                            brush = Brush.sweepGradient(
+                                                listOf(
+                                                    Color(0xFF8CD6FF),
+                                                    colors.primaryAccent,
+                                                    Color(0xFFFFFFFF),
+                                                    colors.primaryAccent,
+                                                    Color(0xFF8CD6FF)
+                                                )
+                                            ),
+                                            shape = CircleShape
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    AsyncImage(
+                                        model = userAvatar,
+                                        contentDescription = "Profile Avatar",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(2.dp)
+                                            .clip(CircleShape)
+                                    )
+                                }
+                                // Golden Crown Badge
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.primaryAccent)
+                                        .border(1.5.dp, Color(0xFF10141B), CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Star,
+                                        contentDescription = "Pro Badge",
+                                        tint = Color(0xFF10141B),
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = userName,
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        color = colors.primaryText
+                                    )
                                 )
-                            )
-                            Text(
-                                text = "Tap to edit username & avatar ✎",
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    color = Color(0xFF1ED760)
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "Tap to edit username & avatar",
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        color = colors.secondaryText
+                                    )
                                 )
-                            )
-                        }
-                        IconButton(onClick = { showEditProfileDialog = true }) {
+                            }
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                                 contentDescription = "Edit Profile",
@@ -725,119 +826,177 @@ fun SettingsScreen(
                         }
                     }
                 }
-            }
 
-            // Setting Items
-            item {
-                SettingsSectionHeader("AUDIO & PLAYBACK")
-            }
+                // Setting Items
+                item {
+                    SettingsSectionHeader("AUDIO & PLAYBACK", icon = Icons.Default.GraphicEq)
+                }
 
-            item {
-                SettingsRow(
-                    icon = Icons.Default.GraphicEq,
-                    title = "Audio Quality",
-                    value = audioQuality,
-                    onClick = { showQualityDialog = true }
-                )
-            }
+                item {
+                    SettingsRow(
+                        icon = Icons.Default.GraphicEq,
+                        title = "Audio Quality",
+                        value = audioQuality,
+                        onClick = { showQualityDialog = true }
+                    )
+                }
 
-            item {
-                SettingsRow(
-                    icon = Icons.Default.Equalizer,
-                    title = "Equalizer",
-                    value = "Custom",
-                    onClick = onOpenEqualizer
-                )
-            }
-
-            item {
-                SettingsRow(
-                    icon = Icons.AutoMirrored.Filled.CompareArrows,
-                    title = "Crossfade",
-                    value = if (crossfadeEnabled && crossfadeSeconds > 0) "${crossfadeSeconds}s" else "Off",
-                    onClick = onOpenCrossfade
-                )
-            }
-
-            item {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp)),
-                    color = colors.surface
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.GraphicEq,
-                            contentDescription = null,
-                            tint = if (isAudioNormalizationEnabled) colors.primaryAccent else colors.secondaryAccent,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Spacer(modifier = Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Loudness Normalizer",
-                                style = MaterialTheme.typography.bodyLarge.copy(
-                                    fontWeight = FontWeight.Medium,
-                                    color = colors.primaryText
-                                )
+                item {
+                    GlassSettingsCard(onClick = onOpenEqualizer) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Equalizer,
+                                contentDescription = null,
+                                tint = colors.secondaryText,
+                                modifier = Modifier.size(22.dp)
                             )
-                            Text(
-                                text = "Even volume levels across all tracks",
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    color = colors.mutedText
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(0.9f)) {
+                                Text(
+                                    text = "Equalizer",
+                                    style = MaterialTheme.typography.bodyLarge.copy(
+                                        fontWeight = FontWeight.Medium,
+                                        color = colors.primaryText
+                                    )
+                                )
+                                Text(
+                                    text = "Custom",
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        color = colors.mutedText
+                                    )
+                                )
+                            }
+                            // Inline Golden Audio Waveform Curve matching Mockup
+                            Canvas(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(28.dp)
+                                    .padding(horizontal = 6.dp)
+                            ) {
+                                val w = size.width
+                                val h = size.height
+                                val mid = h * 0.62f
+                                val glowPath = Path().apply {
+                                    moveTo(0f, mid)
+                                    cubicTo(w * 0.16f, mid, w * 0.25f, h * 0.10f, w * 0.36f, h * 0.16f)
+                                    cubicTo(w * 0.48f, h * 0.22f, w * 0.56f, h * 0.90f, w * 0.68f, h * 0.78f)
+                                    cubicTo(w * 0.78f, h * 0.68f, w * 0.86f, h * 0.35f, w, mid)
+                                }
+                                drawPath(
+                                    path = glowPath,
+                                    color = colors.primaryAccent.copy(alpha = 0.26f),
+                                    style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round)
+                                )
+                                drawPath(
+                                    path = glowPath,
+                                    brush = Brush.horizontalGradient(
+                                        listOf(
+                                            Color.Transparent,
+                                            colors.primaryAccent,
+                                            Color(0xFFFFE4A8),
+                                            colors.primaryAccent,
+                                            Color.Transparent
+                                        )
+                                    ),
+                                    style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = colors.mutedText,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+
+                item {
+                    SettingsRow(
+                        icon = Icons.AutoMirrored.Filled.CompareArrows,
+                        title = "Crossfade",
+                        value = if (crossfadeEnabled && crossfadeSeconds > 0) "${crossfadeSeconds}s" else "Off",
+                        onClick = onOpenCrossfade
+                    )
+                }
+
+                item {
+                    GlassSettingsCard {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.GraphicEq,
+                                contentDescription = null,
+                                tint = if (isAudioNormalizationEnabled) colors.primaryAccent else colors.secondaryText,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Loudness Normalizer",
+                                    style = MaterialTheme.typography.bodyLarge.copy(
+                                        fontWeight = FontWeight.Medium,
+                                        color = colors.primaryText
+                                    )
+                                )
+                                Text(
+                                    text = "Even volume levels across all tracks",
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        color = colors.mutedText
+                                    )
+                                )
+                            }
+                            Switch(
+                                checked = isAudioNormalizationEnabled,
+                                onCheckedChange = onToggleAudioNormalization,
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Color.White,
+                                    checkedTrackColor = colors.primaryAccent,
+                                    uncheckedThumbColor = Color.White,
+                                    uncheckedTrackColor = if (isDark) Color(0xFF282E3A) else colors.divider,
+                                    uncheckedBorderColor = Color.White.copy(alpha = 0.14f)
                                 )
                             )
                         }
-                        Switch(
-                            checked = isAudioNormalizationEnabled,
-                            onCheckedChange = onToggleAudioNormalization,
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = colors.mainBackground,
-                                checkedTrackColor = colors.primaryAccent
-                            )
-                        )
                     }
                 }
-            }
 
-            item {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp)),
-                    color = colors.surface
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.PlayCircle,
-                            contentDescription = null,
-                            tint = if (isSmartAutoplayEnabled) colors.primaryAccent else colors.secondaryAccent,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Spacer(modifier = Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Smart Autoplay / Infinite Radio",
-                                style = MaterialTheme.typography.bodyLarge.copy(
-                                    fontWeight = FontWeight.Medium,
-                                    color = colors.primaryText
-                                )
+                item {
+                    GlassSettingsCard {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PlayCircle,
+                                contentDescription = null,
+                                tint = if (isSmartAutoplayEnabled) colors.primaryAccent else colors.secondaryText,
+                                modifier = Modifier.size(22.dp)
                             )
-                            Text(
-                                text = "Continuously plays similar songs when queue ends",
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    color = colors.mutedText
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Smart Autoplay / Infinite Radio",
+                                    style = MaterialTheme.typography.bodyLarge.copy(
+                                        fontWeight = FontWeight.Medium,
+                                        color = colors.primaryText
+                                    )
+                                )
+                                Text(
+                                    text = "Continuously plays similar songs when queue ends",
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        color = colors.mutedText
                                 )
                             )
                         }
@@ -854,12 +1013,7 @@ fun SettingsScreen(
             }
 
             item {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp)),
-                    color = colors.surface
-                ) {
+                GlassSettingsCard {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -872,7 +1026,7 @@ fun SettingsScreen(
                             Icon(
                                 imageVector = Icons.Default.Vibration,
                                 contentDescription = null,
-                                tint = if (bassHapticsEnabled) colors.primaryAccent else colors.secondaryAccent,
+                                tint = if (bassHapticsEnabled) colors.primaryAccent else colors.secondaryText,
                                 modifier = Modifier.size(22.dp)
                             )
                             Spacer(modifier = Modifier.width(14.dp))
@@ -895,10 +1049,11 @@ fun SettingsScreen(
                                 checked = bassHapticsEnabled,
                                 onCheckedChange = onBassHapticsToggle,
                                 colors = SwitchDefaults.colors(
-                                    checkedThumbColor = colors.mainBackground,
+                                    checkedThumbColor = Color.White,
                                     checkedTrackColor = colors.primaryAccent,
-                                    uncheckedThumbColor = colors.mutedText,
-                                    uncheckedTrackColor = colors.elevatedSurface
+                                    uncheckedThumbColor = Color.White,
+                                    uncheckedTrackColor = if (isDark) Color(0xFF282E3A) else colors.divider,
+                                    uncheckedBorderColor = Color.White.copy(alpha = 0.14f)
                                 ),
                                 modifier = Modifier.testTag("switch_bass_haptics")
                             )
@@ -1015,20 +1170,83 @@ fun SettingsScreen(
             }
 
             item {
-                SettingsSectionHeader("APPEARANCE")
+                SettingsSectionHeader("APPEARANCE", icon = Icons.Default.Palette)
             }
 
             item {
-                SettingsRow(
-                    icon = Icons.Default.DarkMode,
-                    title = "Theme",
-                    value = when (currentTheme) {
-                        ThemeMode.DARK -> "Dark"
-                        ThemeMode.LIGHT -> "Light"
-                        ThemeMode.SYSTEM -> "System"
-                    },
-                    onClick = { showThemeDialog = true }
-                )
+                GlassSettingsCard(onClick = { showThemeDialog = true }) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.DarkMode,
+                            contentDescription = null,
+                            tint = colors.secondaryText,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Theme",
+                                style = MaterialTheme.typography.bodyLarge.copy(
+                                    fontWeight = FontWeight.Medium,
+                                    color = colors.primaryText
+                                )
+                            )
+                            Text(
+                                text = when (currentTheme) {
+                                    ThemeMode.DARK -> "Dark"
+                                    ThemeMode.LIGHT -> "Light"
+                                    ThemeMode.SYSTEM -> "System"
+                                },
+                                style = MaterialTheme.typography.bodySmall.copy(color = colors.mutedText)
+                            )
+                        }
+                        // Inline Segmented Theme Pill [Dark | Light | System] matching Mockup
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(if (isDark) Color(0xFF0E1218).copy(alpha = 0.72f) else colors.secondaryBackground)
+                                .border(1.dp, Color.White.copy(alpha = if (isDark) 0.14f else 0.5f), RoundedCornerShape(16.dp))
+                                .padding(3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            listOf(
+                                Triple(ThemeMode.DARK, Icons.Default.DarkMode, "Dark"),
+                                Triple(ThemeMode.LIGHT, Icons.Default.LightMode, "Light"),
+                                Triple(ThemeMode.SYSTEM, Icons.Default.Tv, "System")
+                            ).forEach { (mode, iconVec, desc) ->
+                                val selected = currentTheme == mode
+                                Box(
+                                    modifier = Modifier
+                                        .size(width = 36.dp, height = 30.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(if (selected) colors.primaryAccent.copy(alpha = 0.24f) else Color.Transparent)
+                                        .then(
+                                            if (selected) Modifier.border(
+                                                1.dp,
+                                                colors.primaryAccent.copy(alpha = 0.65f),
+                                                RoundedCornerShape(12.dp)
+                                            ) else Modifier
+                                        )
+                                        .clickable { onThemeChange(mode) },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = iconVec,
+                                        contentDescription = desc,
+                                        tint = if (selected) colors.primaryAccent else colors.mutedText,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             item {
@@ -1050,16 +1268,11 @@ fun SettingsScreen(
             }
 
             item {
-                SettingsSectionHeader("DATA & PRIVACY")
+                SettingsSectionHeader("DATA & PRIVACY", icon = Icons.Default.Security)
             }
 
             item {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp)),
-                    color = colors.surface
-                ) {
+                GlassSettingsCard {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1072,7 +1285,7 @@ fun SettingsScreen(
                             Icon(
                                 imageVector = Icons.Default.GraphicEq,
                                 contentDescription = null,
-                                tint = if (isPersonalizationEnabled) colors.primaryAccent else colors.secondaryAccent,
+                                tint = if (isPersonalizationEnabled) colors.primaryAccent else colors.secondaryText,
                                 modifier = Modifier.size(22.dp)
                             )
                             Spacer(modifier = Modifier.width(14.dp))
@@ -1099,8 +1312,11 @@ fun SettingsScreen(
                                 checked = isPersonalizationEnabled,
                                 onCheckedChange = onTogglePersonalization,
                                 colors = SwitchDefaults.colors(
-                                    checkedThumbColor = colors.mainBackground,
-                                    checkedTrackColor = colors.primaryAccent
+                                    checkedThumbColor = Color.White,
+                                    checkedTrackColor = colors.primaryAccent,
+                                    uncheckedThumbColor = Color.White,
+                                    uncheckedTrackColor = if (isDark) Color(0xFF282E3A) else colors.divider,
+                                    uncheckedBorderColor = Color.White.copy(alpha = 0.14f)
                                 ),
                                 modifier = Modifier.testTag("switch_personalization")
                             )
@@ -1447,21 +1663,94 @@ fun SettingsScreen(
                 )
             }
         }
+        }
     }
 }
 
 @Composable
-fun SettingsSectionHeader(title: String) {
+fun GlassSettingsCard(
+    modifier: Modifier = Modifier,
+    cornerRadius: androidx.compose.ui.unit.Dp = 20.dp,
+    onClick: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
     val colors = LocalSwarixColors.current
-    Text(
-        text = title,
-        style = MaterialTheme.typography.labelSmall.copy(
-            color = colors.primaryAccent,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 1.sp
-        ),
-        modifier = Modifier.padding(top = 12.dp, bottom = 4.dp, start = 4.dp)
+    val isDark = colors.mainBackground.luminance() < 0.5f
+    val shape = RoundedCornerShape(cornerRadius)
+    val bgBrush = Brush.verticalGradient(
+        colors = if (isDark) {
+            listOf(
+                Color(0xFF1F2531).copy(alpha = 0.78f),
+                Color(0xFF12161E).copy(alpha = 0.88f)
+            )
+        } else {
+            listOf(
+                Color.White.copy(alpha = 0.94f),
+                colors.surface.copy(alpha = 0.92f)
+            )
+        }
     )
+    val borderBrush = Brush.verticalGradient(
+        colors = if (isDark) {
+            listOf(
+                Color.White.copy(alpha = 0.22f),
+                colors.primaryAccent.copy(alpha = 0.14f),
+                Color.White.copy(alpha = 0.05f)
+            )
+        } else {
+            listOf(
+                Color.White,
+                colors.divider.copy(alpha = 0.65f)
+            )
+        }
+    )
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+        shape = shape,
+        color = Color.Transparent,
+        border = BorderStroke(1.dp, borderBrush)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(bgBrush),
+            content = content
+        )
+    }
+}
+
+@Composable
+fun SettingsSectionHeader(
+    title: String,
+    icon: ImageVector? = null
+) {
+    val colors = LocalSwarixColors.current
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.padding(top = 12.dp, bottom = 4.dp, start = 4.dp)
+    ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = colors.primaryAccent,
+                modifier = Modifier.size(15.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+        }
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelSmall.copy(
+                color = colors.primaryAccent,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.2.sp
+            )
+        )
+    }
 }
 
 @Composable
@@ -1473,13 +1762,9 @@ fun SettingsRow(
 ) {
     val colors = LocalSwarixColors.current
 
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .testTag("setting_${title.take(10).lowercase()}"),
-        color = colors.surface
+    GlassSettingsCard(
+        modifier = Modifier.testTag("setting_${title.take(10).lowercase()}"),
+        onClick = onClick
     ) {
         Row(
             modifier = Modifier
@@ -1490,7 +1775,7 @@ fun SettingsRow(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = colors.secondaryAccent,
+                tint = colors.secondaryText,
                 modifier = Modifier.size(22.dp)
             )
             Spacer(modifier = Modifier.width(14.dp))

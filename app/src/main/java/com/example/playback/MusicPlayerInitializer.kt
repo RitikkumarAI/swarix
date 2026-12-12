@@ -38,10 +38,10 @@ object MusicPlayerInitializer {
 
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                /* minBufferMs = */ 30_000,
+                /* minBufferMs = */ 45_000,
                 /* maxBufferMs = */ 120_000,
-                /* bufferForPlaybackMs = */ 1_000,
-                /* bufferForPlaybackAfterRebufferMs = */ 2_500
+                /* bufferForPlaybackMs = */ 1_500,
+                /* bufferForPlaybackAfterRebufferMs = */ 4_000
             )
             .setBackBuffer(
                 /* backBufferDurationMs = */ 30_000,
@@ -66,8 +66,9 @@ object MusicPlayerInitializer {
         val httpDataSourceFactory = DefaultHttpDataSource.Factory()
             .setUserAgent("Mozilla/5.0 (Linux; Android 10; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36")
             .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(20_000)
-            .setReadTimeoutMs(30_000)
+            .setConnectTimeoutMs(25_000)
+            .setReadTimeoutMs(35_000)
+            .setDefaultRequestProperties(mapOf("Connection" to "keep-alive"))
 
         val dataSourceFactory = DefaultDataSource.Factory(context.applicationContext, httpDataSourceFactory)
         val mediaSourceFactory = DefaultMediaSourceFactory(context.applicationContext)

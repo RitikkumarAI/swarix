@@ -224,7 +224,7 @@ class SwarixPreferences(private val context: Context) {
     }
 
     val audioNormalizationEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
-        prefs[KEY_AUDIO_NORMALIZATION] ?: true
+        prefs[KEY_AUDIO_NORMALIZATION] ?: false
     }
 
     suspend fun setAudioNormalizationEnabled(enabled: Boolean) {

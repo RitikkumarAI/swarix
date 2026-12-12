@@ -158,7 +158,7 @@ class PlayerManager private constructor(private val context: Context) {
         }
     }
 
-    private val _isAudioNormalizationEnabled = MutableStateFlow(true)
+    private val _isAudioNormalizationEnabled = MutableStateFlow(false)
     val isAudioNormalizationEnabled: StateFlow<Boolean> = _isAudioNormalizationEnabled.asStateFlow()
 
     fun setAudioNormalizationEnabled(enabled: Boolean) {
@@ -283,7 +283,13 @@ class PlayerManager private constructor(private val context: Context) {
                     playbackRetryCount = 0
                     consecutiveErrorCount = 0
                     playbackHealthManager.onPlaybackReady()
-                    _durationMs.value = exoPlayer.duration.coerceAtLeast(0L)
+                    val actualDur = exoPlayer.duration
+                    if (actualDur > 0L && actualDur != C.TIME_UNSET) {
+                        _durationMs.value = actualDur
+                    }
+                    if (!isFadingOut && !_isSleepTimerFading.value) {
+                        exoPlayer.volume = 1.0f
+                    }
                     equalizerHelper.initSession(exoPlayer.audioSessionId)
                     bassHapticEngine.initSession(exoPlayer.audioSessionId)
                 } else if (playbackState == Player.STATE_ENDED) {
@@ -1077,11 +1083,15 @@ class PlayerManager private constructor(private val context: Context) {
             while (isActive) {
                 val currentPos = exoPlayer.currentPosition.coerceAtLeast(0L)
                 _currentPositionMs.value = currentPos
-                val totalDuration = _durationMs.value
-                if (_crossfadeEnabled.value && _crossfadeSeconds.value > 0 && totalDuration > 10_000L) {
-                    val remainingMs = totalDuration - currentPos
-                    val crossfadeThreshold = _crossfadeSeconds.value * 1000L
-                    if (remainingMs in 1..crossfadeThreshold && !isFadingOut) {
+                val rawDur = exoPlayer.duration
+                val actualDuration = if (rawDur > 0L && rawDur != C.TIME_UNSET) rawDur else _durationMs.value
+                if (actualDuration > 0L) {
+                    _durationMs.value = actualDuration
+                }
+                if (_crossfadeEnabled.value && _crossfadeSeconds.value > 0 && actualDuration > 25_000L) {
+                    val remainingMs = actualDuration - currentPos
+                    val crossfadeThreshold = (_crossfadeSeconds.value * 1000L).coerceAtMost(actualDuration / 4)
+                    if (remainingMs in 500L..crossfadeThreshold && !isFadingOut) {
                         isFadingOut = true
                         startFadeOut(remainingMs)
                     }

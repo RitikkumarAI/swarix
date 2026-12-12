@@ -226,7 +226,6 @@ fun SwarixApp(mainViewModel: MainViewModel) {
     val favoriteSongs by mainViewModel.favoriteSongs.collectAsStateWithLifecycle()
     val recentlyPlayed by mainViewModel.recentlyPlayed.collectAsStateWithLifecycle()
     val playlists by mainViewModel.playlists.collectAsStateWithLifecycle()
-    val friendActivity by mainViewModel.friendActivity.collectAsStateWithLifecycle()
     val listeningStats by mainViewModel.listeningStats.collectAsStateWithLifecycle()
     val selectedPlaylist by mainViewModel.selectedPlaylist.collectAsStateWithLifecycle()
     val playlistSongs by mainViewModel.playlistSongs.collectAsStateWithLifecycle()
@@ -281,7 +280,7 @@ fun SwarixApp(mainViewModel: MainViewModel) {
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
-            if (activeSubScreen == SubScreen.NONE) {
+            if (activeSubScreen == SubScreen.NONE && currentTab != NavItem.SETTINGS && currentTab != NavItem.HOME) {
                 FloatingActionButton(
                     onClick = { showVoiceCommandSheet = true },
                     containerColor = colors.primaryAccent,
@@ -306,17 +305,18 @@ fun SwarixApp(mainViewModel: MainViewModel) {
                         .fillMaxWidth()
                         .background(Color.Transparent)
                 ) {
-                    // Persistent Mini Player
+                    // Persistent Mini Player (collects progressMs in isolation to prevent whole-Scaffold recompositions every 500ms)
                     AnimatedVisibility(
                         visible = currentSong != null,
                         enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
                         exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
                     ) {
+                        val progressMs by mainViewModel.currentPositionMs.collectAsStateWithLifecycle()
                         MiniPlayer(
                             song = currentSong,
                             nextSong = if (queueIndex in 0 until queue.size - 1) queue[queueIndex + 1] else null,
                             isPlaying = isPlaying,
-                            progressMs = mainViewModel.currentPositionMs.collectAsStateWithLifecycle().value,
+                            progressMs = progressMs,
                             durationMs = durationMs,
                             onPlayPauseClick = { mainViewModel.togglePlayPause() },
                             onNextClick = { mainViewModel.playNext() },
@@ -343,6 +343,8 @@ fun SwarixApp(mainViewModel: MainViewModel) {
             saveableStateHolder.SaveableStateProvider(currentTab) {
                 when (currentTab) {
                     NavItem.HOME -> {
+                    // Collect friendActivity locally inside HOME so 5s ticks never recompose Settings/Search/Library
+                    val friendActivity by mainViewModel.friendActivity.collectAsStateWithLifecycle()
                     HomeScreen(
                         allSongs = allSongs,
                         recentlyPlayed = recentlyPlayed,
@@ -382,6 +384,9 @@ fun SwarixApp(mainViewModel: MainViewModel) {
                         },
                         onSearchShortcutClick = {
                             mainViewModel.selectTab(NavItem.SEARCH)
+                        },
+                        onVoiceClick = {
+                            showVoiceCommandSheet = true
                         },
                         dailyMixes = dailyMixes,
                         onDailyMixClick = { mix -> mainViewModel.openDailyMix(mix) },

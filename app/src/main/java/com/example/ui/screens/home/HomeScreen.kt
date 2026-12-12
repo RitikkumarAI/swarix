@@ -108,6 +108,7 @@ fun HomeScreen(
     onNotificationsClick: () -> Unit,
     onJoinSyncSession: () -> Unit,
     onSearchShortcutClick: (() -> Unit)? = null,
+    onVoiceClick: (() -> Unit)? = null,
     dailyMixes: List<DailyMix> = emptyList(),
     onDailyMixClick: (DailyMix) -> Unit = {},
     onPlayDailyMix: (DailyMix) -> Unit = {},
@@ -216,7 +217,7 @@ fun HomeScreen(
                             .size(34.dp)
                             .clip(CircleShape)
                             .background(colors.elevatedSurface)
-                            .border(1.5.dp, Color(0xFF1ED760), CircleShape)
+                            .border(1.5.dp, colors.primaryAccent, CircleShape)
                             .clickable { onProfileClick?.invoke() }
                     ) {
                         AsyncImage(
@@ -230,7 +231,7 @@ fun HomeScreen(
             }
         }
 
-        // Quick Search Bar Shortcut (as in Image 2 Screen 2)
+        // Quick Search Bar Shortcut
         item {
             Surface(
                 modifier = Modifier
@@ -241,7 +242,15 @@ fun HomeScreen(
                     .testTag("home_quick_search_bar"),
                 color = colors.surface,
                 shape = RoundedCornerShape(24.dp),
-                border = androidx.compose.foundation.BorderStroke(1.dp, colors.divider)
+                border = androidx.compose.foundation.BorderStroke(
+                    width = 1.dp,
+                    brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.14f),
+                            colors.divider.copy(alpha = 0.65f)
+                        )
+                    )
+                )
             ) {
                 Row(
                     modifier = Modifier
@@ -267,14 +276,18 @@ fun HomeScreen(
                         imageVector = Icons.Default.Mic,
                         contentDescription = "Voice search",
                         tint = colors.mutedText,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .clickable { (onVoiceClick ?: onSearchShortcutClick)?.invoke() }
+                            .padding(2.dp)
                     )
                 }
             }
         }
 
 
-        // Spotify-style Filter Chips (All, Music, Podcasts, Offline)
+        // Category Filter Chips (All, Music, Podcasts, Offline) in Champagne Gold Pill style
         item {
             val spotifyFilters = listOf("All", "Music", "Podcasts", "Offline")
             Row(
@@ -296,15 +309,15 @@ fun HomeScreen(
                             )
                         },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Color(0xFF1ED760), // Spotify Signature Green
-                            selectedLabelColor = Color.Black,
+                            selectedContainerColor = colors.primaryAccent,
+                            selectedLabelColor = Color(0xFF111317),
                             containerColor = colors.surface,
                             labelColor = colors.primaryText
                         ),
                         border = FilterChipDefaults.filterChipBorder(
                             enabled = true,
                             selected = isSelected,
-                            borderColor = if (isSelected) Color(0xFF1ED760) else colors.divider
+                            borderColor = if (isSelected) colors.primaryAccent else Color.White.copy(alpha = 0.10f)
                         ),
                         shape = RoundedCornerShape(20.dp)
                     )
@@ -353,7 +366,7 @@ fun HomeScreen(
                                 Text(
                                     text = "Playing without internet • ${offlineSongs.size} offline tracks available",
                                     style = MaterialTheme.typography.bodySmall.copy(
-                                        color = Color(0xFF1ED760)
+                                        color = colors.primaryAccent
                                     )
                                 )
                             }
@@ -364,13 +377,13 @@ fun HomeScreen(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(20.dp))
                                     .clickable { onRescanLibrary() },
-                                color = Color(0xFF1ED760),
+                                color = colors.primaryAccent,
                                 shape = RoundedCornerShape(20.dp)
                             ) {
                                 Text(
                                     text = "Scan Phone Storage for Music",
                                     style = MaterialTheme.typography.labelMedium.copy(
-                                        color = Color.Black,
+                                        color = Color(0xFF111317),
                                         fontWeight = FontWeight.Bold
                                     ),
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
@@ -382,7 +395,7 @@ fun HomeScreen(
             }
         }
 
-        // Spotify Signature 2-Column Quick Access Grid (8 items matching Spotify Home)
+        // 2-Column Quick Access Grid (Obsidian Glass tiles with Coil thumbnail downsampling)
         item {
             val quickItems = remember(recentlyPlayed, allSongs, selectedCategoryTab) {
                 val pool = if (selectedCategoryTab == "Offline") {
@@ -394,42 +407,56 @@ fun HomeScreen(
                 }
                 pool.take(8)
             }
+            val quickRows = remember(quickItems) { quickItems.chunked(2) }
+            val imageContext = androidx.compose.ui.platform.LocalContext.current
 
-            if (quickItems.isNotEmpty()) {
+            if (quickRows.isNotEmpty()) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 6.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    val rows = quickItems.chunked(2)
-                    rows.forEach { pair ->
+                    quickRows.forEach { pair ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             pair.forEach { itemSong ->
+                                val thumbUrl = itemSong.artworkUri.ifBlank {
+                                    "https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=200&auto=format&fit=crop&q=80"
+                                }
                                 Surface(
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(56.dp)
-                                        .clip(RoundedCornerShape(6.dp))
+                                        .clip(RoundedCornerShape(10.dp))
                                         .clickable { onSongClick(itemSong) }
                                         .testTag("quick_item_${itemSong.id}"),
                                     color = colors.surface,
-                                    shape = RoundedCornerShape(6.dp)
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = androidx.compose.foundation.BorderStroke(
+                                        0.75.dp,
+                                        Color.White.copy(alpha = 0.08f)
+                                    )
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxSize(),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         AsyncImage(
-                                            model = itemSong.artworkUri.ifBlank { "https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=200&auto=format&fit=crop&q=80" },
+                                            model = remember(thumbUrl) {
+                                                coil.request.ImageRequest.Builder(imageContext)
+                                                    .data(thumbUrl)
+                                                    .size(168, 168)
+                                                    .crossfade(false)
+                                                    .build()
+                                            },
                                             contentDescription = itemSong.title,
                                             contentScale = ContentScale.Crop,
                                             modifier = Modifier
                                                 .size(56.dp)
-                                                .clip(RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp))
+                                                .clip(RoundedCornerShape(topStart = 10.dp, bottomStart = 10.dp))
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(
