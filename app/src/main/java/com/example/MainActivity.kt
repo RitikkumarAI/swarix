@@ -412,6 +412,7 @@ fun SwarixApp(mainViewModel: MainViewModel) {
                         recentSearches = mainViewModel.recentSearches.collectAsStateWithLifecycle().value,
                         recentlyPlayed = recentlyPlayed,
                         onlineResults = mainViewModel.onlineSearchResults.collectAsStateWithLifecycle().value,
+                        onlinePlaylists = mainViewModel.onlineSearchPlaylists.collectAsStateWithLifecycle().value,
                         isSearchingOnline = mainViewModel.isSearchingOnline.collectAsStateWithLifecycle().value,
                         userProfile = userTasteProfile,
                         personalizationEnabled = personalizationEnabled,
@@ -427,6 +428,9 @@ fun SwarixApp(mainViewModel: MainViewModel) {
                         },
                         onArtistClick = { artistName ->
                             mainViewModel.openArtistProfile(artistName, "")
+                        },
+                        onRemotePlaylistClick = { bundle ->
+                            mainViewModel.openRemotePlaylist(bundle)
                         },
                         onFavoriteToggle = { mainViewModel.toggleFavorite(it) },
                         onSavePlaylist = { title, songs ->
@@ -933,11 +937,20 @@ fun SwarixApp(mainViewModel: MainViewModel) {
                 exit = slideOutVertically(targetOffsetY = { it }, animationSpec = tween(120)) + fadeOut(animationSpec = tween(100))
             ) {
                 selectedArtist?.let { artist ->
-                    val artistTracks = allSongs.filter { it.artist.contains(artist.first, ignoreCase = true) }
+                    val artistTracks = mainViewModel.artistProfileSongs.collectAsStateWithLifecycle().value
+                        .ifEmpty { allSongs.filter { it.artist.contains(artist.first, ignoreCase = true) } }
+                    val artistAlbums = mainViewModel.artistProfileAlbums.collectAsStateWithLifecycle().value
+                    val artistPlaylists = mainViewModel.artistProfilePlaylists.collectAsStateWithLifecycle().value
+                    val isLoadingArtistCatalog = mainViewModel.isLoadingArtistCatalog.collectAsStateWithLifecycle().value
                     ArtistProfileScreen(
                         artistName = artist.first,
                         artistArtworkUri = artist.second,
                         artistSongs = artistTracks,
+                        artistAlbums = artistAlbums,
+                        artistPlaylists = artistPlaylists,
+                        isLoadingCatalog = isLoadingArtistCatalog,
+                        onAlbumClick = { album -> mainViewModel.openArtistAlbum(album, artist.first) },
+                        onPlaylistClick = { bundle -> mainViewModel.openRemotePlaylist(bundle) },
                         onSongClick = { mainViewModel.playSong(it, artistTracks) },
                         onFavoriteToggle = { mainViewModel.toggleFavorite(it) },
                         onPlayAll = { tracks -> if (tracks.isNotEmpty()) mainViewModel.playSong(tracks.first(), tracks) },

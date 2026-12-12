@@ -83,19 +83,77 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _selectedArtist = MutableStateFlow<Pair<String, String>?>(null)
     val selectedArtist: StateFlow<Pair<String, String>?> = _selectedArtist.asStateFlow()
 
+    private val _artistProfileSongs = MutableStateFlow<List<Song>>(emptyList())
+    val artistProfileSongs: StateFlow<List<Song>> = _artistProfileSongs.asStateFlow()
+
+    private val _artistProfileAlbums = MutableStateFlow<List<com.example.data.repository.ArtistAlbumItem>>(emptyList())
+    val artistProfileAlbums: StateFlow<List<com.example.data.repository.ArtistAlbumItem>> = _artistProfileAlbums.asStateFlow()
+
+    private val _artistProfilePlaylists = MutableStateFlow<List<com.example.data.repository.ArtistPlaylistBundle>>(emptyList())
+    val artistProfilePlaylists: StateFlow<List<com.example.data.repository.ArtistPlaylistBundle>> = _artistProfilePlaylists.asStateFlow()
+
+    private val _isLoadingArtistCatalog = MutableStateFlow(false)
+    val isLoadingArtistCatalog: StateFlow<Boolean> = _isLoadingArtistCatalog.asStateFlow()
+
+    private var artistFetchJob: Job? = null
+
     private val database = SwarixDatabase.getDatabase(application)
     private val repository = MusicRepository(application, database.musicDao())
     
     fun openArtistProfile(name: String, artwork: String) {
-        _selectedArtist.value = name to artwork
+        val canonicalArtist = com.example.core.catalog.ArtistCatalogRegistry.findExactOrCloseArtist(name)
+        val displayName = canonicalArtist?.name ?: name
+        val initialArt = artwork.ifBlank { canonicalArtist?.artworkUri.orEmpty() }
+        _selectedArtist.value = displayName to initialArt
         _activeSubScreen.value = SubScreen.ARTIST_PROFILE
-        viewModelScope.launch {
-            val localCount = allSongs.value.count { it.artist.contains(name, ignoreCase = true) }
-            if (localCount < 20) {
-                repository.searchOnline(name)
-                repository.searchOnline("$name top hits")
+
+        // Immediately show any locally cached songs matching this singer
+        val initialMatches = (allSongs.value + _onlineSearchResults.value)
+            .distinctBy { it.id }
+            .filter { it.artist.contains(displayName, ignoreCase = true) }
+        _artistProfileSongs.value = initialMatches
+        _artistProfileAlbums.value = emptyList()
+        _artistProfilePlaylists.value = emptyList()
+
+        artistFetchJob?.cancel()
+        artistFetchJob = viewModelScope.launch {
+            _isLoadingArtistCatalog.value = true
+            try {
+                val bundle = repository.fetchArtistCompleteCatalog(displayName, maxSongs = 100)
+                val mergedSongs = (bundle.songs + initialMatches).distinctBy { it.id }
+                _artistProfileSongs.value = mergedSongs
+                _artistProfileAlbums.value = bundle.albums
+                _artistProfilePlaylists.value = bundle.playlists
+                if (bundle.artworkUri.isNotBlank() && (_selectedArtist.value?.second.isNullOrBlank() || _selectedArtist.value?.second?.contains("unsplash") == true)) {
+                    _selectedArtist.value = displayName to bundle.artworkUri
+                }
+            } catch (e: Exception) {
+                Log.w("MainViewModel", "Failed to load complete catalog for $displayName: ${e.message}")
+            } finally {
+                _isLoadingArtistCatalog.value = false
             }
         }
+    }
+
+    fun openArtistAlbum(album: com.example.data.repository.ArtistAlbumItem, fallbackArtistName: String) {
+        val albumPlaylist = Playlist(
+            id = -2000L - kotlin.math.abs(album.id.hashCode() % 10000),
+            name = album.title,
+            description = "$fallbackArtistName • ${album.tracks.size} tracks",
+            coverUri = album.artworkUri,
+            trackCount = album.tracks.size
+        )
+        _selectedPlaylist.value = albumPlaylist
+        _playlistSongs.value = album.tracks.ifEmpty {
+            _artistProfileSongs.value.filter { it.album.equals(album.title, ignoreCase = true) }
+        }
+        _activeSubScreen.value = SubScreen.PLAYLIST_DETAIL
+    }
+
+    fun openRemotePlaylist(bundle: com.example.data.repository.ArtistPlaylistBundle) {
+        _selectedPlaylist.value = bundle.playlist
+        _playlistSongs.value = bundle.tracks
+        _activeSubScreen.value = SubScreen.PLAYLIST_DETAIL
     }
     private val friendRepository = MockFriendActivityRepository()
     val preferences = SwarixPreferences(application)
@@ -570,6 +628,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _onlineSearchResults = MutableStateFlow<List<Song>>(emptyList())
     val onlineSearchResults: StateFlow<List<Song>> = _onlineSearchResults.asStateFlow()
 
+    private val _onlineSearchPlaylists = MutableStateFlow<List<com.example.data.repository.ArtistPlaylistBundle>>(emptyList())
+    val onlineSearchPlaylists: StateFlow<List<com.example.data.repository.ArtistPlaylistBundle>> = _onlineSearchPlaylists.asStateFlow()
+
     private val _isSearchingOnline = MutableStateFlow(false)
     val isSearchingOnline: StateFlow<Boolean> = _isSearchingOnline.asStateFlow()
 
@@ -584,8 +645,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 delay(320)
                 try {
                     repository.insertSearchQuery(SearchQueryEntity(trimmed))
-                    val results = repository.searchOnline(trimmed)
-                    _onlineSearchResults.value = results
+                    val detailed = repository.searchOnlineDetailed(trimmed)
+                    _onlineSearchResults.value = detailed.songs
+                    _onlineSearchPlaylists.value = detailed.playlists
                 } catch (e: Exception) {
                     Log.e("MainViewModel", "Online search failed", e)
                 } finally {
@@ -594,6 +656,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         } else {
             _onlineSearchResults.value = emptyList()
+            _onlineSearchPlaylists.value = emptyList()
             _isSearchingOnline.value = false
         }
     }
@@ -665,6 +728,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun playSong(song: Song, customQueue: List<Song>? = null, sourceOverride: String? = null) {
+        // Lazily upgrade iTunes catalog bridge tracks to full-length 320kbps JioSaavn streams on tap
+        if (song.id.startsWith("itunes_") || song.contentUri.contains("audio-ssl.itunes.apple.com")) {
+            viewModelScope.launch {
+                val upgraded = repository.resolvePlayableSong(song)
+                playSongResolved(upgraded, customQueue, sourceOverride)
+            }
+            return
+        }
+        playSongResolved(song, customQueue, sourceOverride)
+    }
+
+    private fun playSongResolved(song: Song, customQueue: List<Song>? = null, sourceOverride: String? = null) {
         val isFromSearch = _onlineSearchResults.value.any { it.id == song.id }
         playerManager.currentPlaybackSource = sourceOverride ?: if (isFromSearch) "SEARCH" else "DIRECT"
 

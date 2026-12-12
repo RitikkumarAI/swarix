@@ -94,12 +94,14 @@ fun SearchScreen(
     recentSearches: List<String> = emptyList(),
     recentlyPlayed: List<Song> = emptyList(),
     onlineResults: List<Song> = emptyList(),
+    onlinePlaylists: List<com.example.data.repository.ArtistPlaylistBundle> = emptyList(),
     isSearchingOnline: Boolean = false,
     userProfile: UserTasteProfile? = null,
     personalizationEnabled: Boolean = true,
     onSongClick: (Song, List<Song>) -> Unit,
     onArtistClick: (String) -> Unit,
     onArtistProfileClick: ((String, String) -> Unit)? = null,
+    onRemotePlaylistClick: ((com.example.data.repository.ArtistPlaylistBundle) -> Unit)? = null,
     onFavoriteToggle: (Song) -> Unit,
     onSavePlaylist: ((String, List<Song>) -> Unit)? = null,
     onSearch: (String) -> Unit,
@@ -132,24 +134,10 @@ fun SearchScreen(
         )
     }
 
-    val popularArtists = remember {
-        listOf(
-            Artist("Arijit Singh", 58, "https://upload.wikimedia.org/wikipedia/commons/thumb/b/b7/Arijit_Singh_performance_at_Chandigarh_2025.jpg/500px-Arijit_Singh_performance_at_Chandigarh_2025.jpg"),
-            Artist("Diljit Dosanjh", 32, "https://upload.wikimedia.org/wikipedia/commons/thumb/e/e2/Diljit_Dosanjh.jpg/500px-Diljit_Dosanjh.jpg"),
-            Artist("Sidhu Moose Wala", 44, "https://upload.wikimedia.org/wikipedia/commons/thumb/7/7a/Sidhu_Moose_Wala_during_the_shooting_of_his_film_Moosa_Jatt_%28cropped%29.jpg/500px-Sidhu_Moose_Wala_during_the_shooting_of_his_film_Moosa_Jatt_%28cropped%29.jpg"),
-            Artist("Shreya Ghoshal", 42, "https://upload.wikimedia.org/wikipedia/commons/thumb/a/a0/Shreya_Ghoshal_Behindwoods_Gold_Icons_Awards_2023_%28cropped%29.jpg/500px-Shreya_Ghoshal_Behindwoods_Gold_Icons_Awards_2023_%28cropped%29.jpg"),
-            Artist("Pritam", 35, "https://upload.wikimedia.org/wikipedia/commons/thumb/7/7b/Pritam_at_the_Filmfare_Glamour_and_Style_Awards_2016.jpg/500px-Pritam_at_the_Filmfare_Glamour_and_Style_Awards_2016.jpg"),
-            Artist("Sonu Nigam", 40, "https://upload.wikimedia.org/wikipedia/commons/thumb/6/69/Sonu_Nigam_in_2017.jpg/500px-Sonu_Nigam_in_2017.jpg"),
-            Artist("AP Dhillon", 22, "https://upload.wikimedia.org/wikipedia/commons/thumb/9/95/AP_Dhillon_CA.jpg/500px-AP_Dhillon_CA.jpg"),
-            Artist("Badshah", 30, "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c5/Badshah_at_the_launch_of_his_song_%E2%80%98Heartless%E2%80%99_%28cropped%29.jpg/500px-Badshah_at_the_launch_of_his_song_%E2%80%98Heartless%E2%80%99_%28cropped%29.jpg"),
-            Artist("Jubin Nautiyal", 28, "https://upload.wikimedia.org/wikipedia/commons/thumb/9/90/Jubin_Nauityal_at_the_Good_Homes_Awards_2015.jpg/500px-Jubin_Nauityal_at_the_Good_Homes_Awards_2015.jpg"),
-            Artist("Neha Kakkar", 25, "https://upload.wikimedia.org/wikipedia/commons/thumb/8/87/Neha_Kakkar_in_2019.jpg/500px-Neha_Kakkar_in_2019.jpg"),
-            Artist("Atif Aslam", 35, "https://upload.wikimedia.org/wikipedia/commons/thumb/2/2d/Atif_Aslam_at_Badlapur_%28cropped%29.jpg/500px-Atif_Aslam_at_Badlapur_%28cropped%29.jpg"),
-            Artist("Taylor Swift", 45, "https://upload.wikimedia.org/wikipedia/commons/thumb/b/b1/Taylor_Swift_at_the_2023_MTV_Video_Music_Awards_4.jpg/500px-Taylor_Swift_at_the_2023_MTV_Video_Music_Awards_4.jpg"),
-            Artist("Ed Sheeran", 38, "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c1/Ed_Sheeran-6886_%28cropped%29.jpg/500px-Ed_Sheeran-6886_%28cropped%29.jpg"),
-            Artist("The Weeknd", 34, "https://upload.wikimedia.org/wikipedia/commons/thumb/a/a0/The_Weeknd_Cannes_2023.png/500px-The_Weeknd_Cannes_2023.png"),
-            Artist("Bruno Mars", 30, "https://upload.wikimedia.org/wikipedia/commons/thumb/8/8e/Bruno_Mars_2017.jpg/500px-Bruno_Mars_2017.jpg")
-        )
+    var selectedArtistRegion by remember { mutableStateOf<com.example.core.catalog.ArtistRegionCategory?>(null) }
+
+    val popularArtists = remember(selectedArtistRegion) {
+        com.example.core.catalog.ArtistCatalogRegistry.toDomainArtists(selectedArtistRegion)
     }
 
     val filteredSongs by produceState(
@@ -188,19 +176,30 @@ fun SearchScreen(
             emptyList()
         } else {
             withContext(Dispatchers.Default) {
-                val popularMatches = popularArtists.filter { it.name.lowercase().contains(q) || q.contains(it.name.lowercase()) }
-                val combined = (allSongs + onlineResults).distinctBy { it.id }
+                val allRegistered = com.example.core.catalog.ArtistCatalogRegistry.findMatchingArtists(q)
+                val combined = (onlineResults + allSongs).distinctBy { it.id }
+                val registeredMapped = allRegistered.map { reg ->
+                    val artistSongsCount = combined.count { it.artist.contains(reg.name, ignoreCase = true) }
+                    val bestArt = reg.artworkUri.ifBlank {
+                        combined.firstOrNull { it.artist.contains(reg.name, ignoreCase = true) && it.artworkUri.isNotBlank() }?.artworkUri.orEmpty()
+                    }
+                    Artist(
+                        name = reg.name,
+                        songCount = if (artistSongsCount > 0) artistSongsCount else 50,
+                        artworkUri = bestArt
+                    )
+                }
                 val dynamicMatches = combined.groupBy { it.artist }
                     .filter { (artistName, _) -> artistName.lowercase().contains(q) || q.contains(artistName.lowercase()) }
                     .map { (artistName, songs) ->
-                        val verifiedPhoto = popularArtists.firstOrNull { it.name.equals(artistName, ignoreCase = true) }?.artworkUri
+                        val verifiedPhoto = com.example.core.catalog.ArtistCatalogRegistry.findExactOrCloseArtist(artistName)?.artworkUri
                         Artist(
                             name = artistName,
                             songCount = songs.size,
                             artworkUri = verifiedPhoto ?: songs.firstOrNull { it.artworkUri.isNotBlank() }?.artworkUri ?: ""
                         )
                     }
-                (popularMatches + dynamicMatches).distinctBy { it.name.lowercase() }
+                (registeredMapped + dynamicMatches).distinctBy { it.name.lowercase() }
             }
         }
     }
@@ -260,7 +259,14 @@ fun SearchScreen(
             voice.matchedSongs
         } else {
             withContext(Dispatchers.Default) {
-                val baseList = if (rankedMatches.isNotEmpty()) {
+                val matchedArtist = com.example.core.catalog.ArtistCatalogRegistry.findExactOrCloseArtist(searchQuery)
+                val baseList = if (matchedArtist != null && onlineResults.isNotEmpty() && (selectedFilter == "All" || selectedFilter == "Songs" || selectedFilter == "Artists")) {
+                    // For a recognized singer query, keep artist-credited songs first cleanly so title-spam doesn't hide real tracks
+                    val artistNameLower = matchedArtist.name.lowercase()
+                    val onlineFirst = onlineResults.filter { it.artist.lowercase().contains(artistNameLower) }
+                    val localFirst = filteredSongs.filter { it.artist.lowercase().contains(artistNameLower) }
+                    (onlineFirst + localFirst + onlineResults + rankedMatches.map { it.song } + filteredSongs).distinctBy { it.id }
+                } else if (rankedMatches.isNotEmpty()) {
                     val ranked = rankedMatches.map { it.song }
                     // Preserve EVERY JioSaavn online match (movies, classics, alternate spellings) after ranked top hits
                     if (selectedFilter == "All" || selectedFilter == "Songs") {
@@ -1022,6 +1028,77 @@ fun SearchScreen(
                 }
             }
 
+            if (onlinePlaylists.isNotEmpty() && (selectedFilter == "All" || selectedFilter == "Playlists")) {
+                item {
+                    Text(
+                        text = "Curated Playlists (${onlinePlaylists.size})",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            color = colors.primaryText
+                        ),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
+                }
+
+                item {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(onlinePlaylists, key = { "search_pl_${it.playlist.id}_${it.playlist.name}" }) { bundle ->
+                            Surface(
+                                modifier = Modifier
+                                    .width(150.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable {
+                                        if (onRemotePlaylistClick != null) {
+                                            onRemotePlaylistClick(bundle)
+                                        } else if (bundle.tracks.isNotEmpty()) {
+                                            onSongClick(bundle.tracks.first(), bundle.tracks)
+                                        }
+                                    },
+                                color = colors.elevatedSurface
+                            ) {
+                                Column(modifier = Modifier.padding(8.dp)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(134.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(colors.surface)
+                                    ) {
+                                        AsyncImage(
+                                            model = bundle.playlist.coverUri,
+                                            contentDescription = bundle.playlist.name,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = bundle.playlist.name,
+                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            color = colors.primaryText,
+                                            fontSize = 12.sp
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${bundle.tracks.size} songs",
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            color = colors.secondaryText,
+                                            fontSize = 11.sp
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
+            }
+
             item {
                 Text(
                     text = "Songs (${displaySongs.size})",
@@ -1190,17 +1267,56 @@ fun SearchScreen(
                 }
             }
 
-            // Popular Artists
+            // Popular Artists with Region / Genre Filter Chips (All 150+ Bollywood, Punjabi, Haryanvi, Indie, South & Hip-Hop Singers)
             item {
                 Spacer(modifier = Modifier.height(16.dp))
-                Text(
-                    text = "Popular Artists",
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontWeight = FontWeight.Bold,
-                        color = colors.primaryText
-                    ),
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Popular Singers Directory",
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.Bold,
+                            color = colors.primaryText
+                        )
+                    )
+                    Text(
+                        text = "${popularArtists.size} Artists",
+                        style = MaterialTheme.typography.labelMedium.copy(color = colors.primaryAccent)
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = selectedArtistRegion == null,
+                        onClick = { selectedArtistRegion = null },
+                        label = { Text("All (${com.example.core.catalog.ArtistCatalogRegistry.allArtists.size})") },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = colors.primaryAccent,
+                            selectedLabelColor = colors.mainBackground
+                        )
+                    )
+                    com.example.core.catalog.ArtistRegionCategory.entries.forEach { cat ->
+                        FilterChip(
+                            selected = selectedArtistRegion == cat,
+                            onClick = { selectedArtistRegion = cat },
+                            label = { Text(cat.displayName) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = colors.primaryAccent,
+                                selectedLabelColor = colors.mainBackground
+                            )
+                        )
+                    }
+                }
             }
 
             item {

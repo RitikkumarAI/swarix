@@ -1,8 +1,8 @@
 {
-  "versionCode": 24,
-  "versionName": "3.3",
-  "releaseTitle": "SOREX / Swarix v3.3 – Zero-ANR Stability Fix & Full Multi-Mirror Bollywood Search",
-  "changelog": "1. Zero-ANR & Error Storm Fix: Eliminated infinite PlayerManager / PlaybackHealthManager error loops, removed synchronous Main-thread disk stat() calls, moved DailyMix & WorkManager init off UI thread, and precompiled search regexes\n2. Complete Bollywood & Global Search: Added multi-mirror JioSaavn + Album-detail + page-2 parallel search so Bollywood movies, classics, and 80+ tracks load without getting dropped\n3. Non-Blocking Search Typing: Debounced search query DB writes and moved search filtering, artist grouping, and discography lookup onto Dispatchers.Default\n4. Includes all v3.2 ultra-fast UI, SaveableStateHolder tab retention, shared Coil cache, and v3.1 Hybrid AI + Persistent DSP/EQ lock",
-  "apkUrl": "https://github.com/RitikkumarAI/swarix/releases/download/v3.3/swarix.apk",
-  "releasePageUrl": "https://github.com/RitikkumarAI/swarix/releases/tag/v3.3"
+  "versionCode": 25,
+  "versionName": "3.4",
+  "releaseTitle": "SOREX / Swarix v3.4 – Complete 150+ Singers Discography, Albums & Playlists (Bollywood, Punjabi, Haryanvi, South, Indie, Hip-Hop)",
+  "changelog": "1. Complete Singer Search Fix (Atif Aslam, Arijit, Rahat Fateh Ali Khan & 150+ Artists): Searching any singer now fetches their real verified artist songs, albums, and curated playlists across JioSaavn Artist Discography, JioSaavn Playlists, and iTunes IN Catalog + Full Stream Bridge\n2. 150+ Singer Directory in Search: Added browsable directory & Spotlight cards across Bollywood / Hindi Playback, Punjabi, Haryanvi, Indian Indie Pop, South Indian (Tamil, Telugu, Malayalam, Kannada), and Indian Rap / Hip-Hop\n3. Upgraded Artist Profile: Added live discography loading, clickable Albums, dedicated Playlists tab, and full 100+ All Songs catalog\n4. Includes all v3.3 Zero-ANR & Error Loop fixes and v3.2 Ultra-Fast UI optimizations",
+  "apkUrl": "https://github.com/RitikkumarAI/swarix/releases/download/v3.4/swarix.apk",
+  "releasePageUrl": "https://github.com/RitikkumarAI/swarix/releases/tag/v3.4"
 }

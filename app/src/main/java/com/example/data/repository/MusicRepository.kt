@@ -39,6 +39,31 @@ import kotlinx.coroutines.withContext
 import com.example.data.local.MusicDao
 import com.example.data.local.LocalMediaMetadataHelper
 
+data class ArtistAlbumItem(
+    val id: String,
+    val title: String,
+    val artworkUri: String,
+    val tracks: List<Song>
+)
+
+data class ArtistPlaylistBundle(
+    val playlist: Playlist,
+    val tracks: List<Song>
+)
+
+data class ArtistCatalogBundle(
+    val artistName: String,
+    val artworkUri: String,
+    val songs: List<Song>,
+    val albums: List<ArtistAlbumItem>,
+    val playlists: List<ArtistPlaylistBundle>
+)
+
+data class OnlineSearchBundle(
+    val songs: List<Song>,
+    val playlists: List<ArtistPlaylistBundle> = emptyList()
+)
+
 class MusicRepository(
     private val context: Context,
     private val musicDao: MusicDao
@@ -343,10 +368,68 @@ class MusicRepository(
         }
     }
 
-    suspend fun searchOnline(query: String): List<Song> {
+    suspend fun resolvePlayableSong(song: Song): Song {
+        return com.example.data.remote.JioSaavnService.resolvePlayableSong(song)
+    }
+
+    suspend fun fetchArtistCompleteCatalog(artistName: String, maxSongs: Int = 100): ArtistCatalogBundle {
+        return withContext(Dispatchers.IO) {
+            val remote = com.example.data.remote.JioSaavnService.searchArtistCompleteCatalog(artistName, maxSongs)
+            val songsDomain = remote.songs.map { it.toDomain() }
+            val albumsDomain = remote.albums.map { alb ->
+                ArtistAlbumItem(
+                    id = alb.id,
+                    title = alb.title,
+                    artworkUri = alb.artworkUri,
+                    tracks = alb.tracks.map { it.toDomain() }
+                )
+            }
+            val playlistsDomain = remote.playlists.mapIndexed { idx, pl ->
+                val domainTracks = pl.tracks.map { it.toDomain() }
+                ArtistPlaylistBundle(
+                    playlist = Playlist(
+                        id = -1000L - idx - kotlin.math.abs(pl.id.hashCode() % 10000),
+                        name = pl.title,
+                        description = pl.description,
+                        coverUri = pl.coverUri,
+                        trackCount = domainTracks.size,
+                        isSmart = false
+                    ),
+                    tracks = domainTracks
+                )
+            }
+            ArtistCatalogBundle(
+                artistName = remote.artistName,
+                artworkUri = remote.artworkUri,
+                songs = songsDomain,
+                albums = albumsDomain,
+                playlists = playlistsDomain
+            )
+        }
+    }
+
+    suspend fun searchOnlineDetailed(query: String): OnlineSearchBundle {
         return withContext(Dispatchers.IO) {
             val clean = query.trim()
-            if (clean.isBlank()) return@withContext emptyList()
+            if (clean.isBlank()) return@withContext OnlineSearchBundle(emptyList(), emptyList())
+
+            val matchedArtist = com.example.core.catalog.ArtistCatalogRegistry.findExactOrCloseArtist(clean)
+            if (matchedArtist != null) {
+                val bundle = fetchArtistCompleteCatalog(matchedArtist.name, maxSongs = 100)
+                if (bundle.songs.isNotEmpty()) {
+                    val artistTokens = matchedArtist.name.lowercase().split(" ").filter { it.length >= 3 }
+                    val extraSongHits = com.example.data.remote.JioSaavnService.searchSongs(clean, limit = 40)
+                        .map { it.toDomain() }
+                        .filter { cand ->
+                            val credit = cand.artist.lowercase()
+                            credit.contains(matchedArtist.name.lowercase()) ||
+                                (artistTokens.isNotEmpty() && artistTokens.all { credit.contains(it) })
+                        }
+                    val merged = (bundle.songs + extraSongHits).distinctBy { it.id }
+                    return@withContext OnlineSearchBundle(merged, bundle.playlists)
+                }
+            }
+
             val entities = com.example.data.remote.JioSaavnService.searchSongs(clean, limit = 100).toMutableList()
             val lower = clean.lowercase()
             if (entities.size < 25 && !lower.contains("song")) {
@@ -358,8 +441,12 @@ class MusicRepository(
                 val extraHits = com.example.data.remote.JioSaavnService.searchSongs(expandedQuery, limit = 50)
                 entities.addAll(extraHits.filter { extra -> entities.none { it.id == extra.id } })
             }
-            entities.map { it.toDomain() }
+            OnlineSearchBundle(entities.map { it.toDomain() }, emptyList())
         }
+    }
+
+    suspend fun searchOnline(query: String): List<Song> {
+        return searchOnlineDetailed(query).songs
     }
 
     suspend fun insertSong(song: Song) {

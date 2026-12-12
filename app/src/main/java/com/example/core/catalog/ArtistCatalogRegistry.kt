@@ -1,0 +1,357 @@
+package com.example.core.catalog
+
+import com.example.core.model.Artist
+
+enum class ArtistRegionCategory(val displayName: String) {
+    BOLLYWOOD("Bollywood / Hindi"),
+    PUNJABI("Punjabi"),
+    HARYANVI("Haryanvi"),
+    INDIE("Indian Indie Pop"),
+    SOUTH_INDIAN("South Indian"),
+    HIP_HOP("Indian Rap / Hip-Hop")
+}
+
+data class RegisteredArtist(
+    val name: String,
+    val category: ArtistRegionCategory,
+    val subCategory: String,
+    val artworkUri: String = "",
+    val aliases: List<String> = emptyList(),
+    val primaryLanguage: String = "Hindi"
+)
+
+/**
+ * Complete directory of popular Indian Bollywood, Punjabi, Haryanvi,
+ * Indie Pop, South Indian (Tamil/Telugu/Malayalam/Kannada), and Hip-Hop artists.
+ */
+object ArtistCatalogRegistry {
+
+    private val VERIFIED_ARTWORK = mapOf(
+        "Arijit Singh" to "https://upload.wikimedia.org/wikipedia/commons/thumb/b/b7/Arijit_Singh_performance_at_Chandigarh_2025.jpg/500px-Arijit_Singh_performance_at_Chandigarh_2025.jpg",
+        "Diljit Dosanjh" to "https://upload.wikimedia.org/wikipedia/commons/thumb/e/e2/Diljit_Dosanjh.jpg/500px-Diljit_Dosanjh.jpg",
+        "Sidhu Moose Wala" to "https://upload.wikimedia.org/wikipedia/commons/thumb/7/7a/Sidhu_Moose_Wala_during_the_shooting_of_his_film_Moosa_Jatt_%28cropped%29.jpg/500px-Sidhu_Moose_Wala_during_the_shooting_of_his_film_Moosa_Jatt_%28cropped%29.jpg",
+        "Shreya Ghoshal" to "https://upload.wikimedia.org/wikipedia/commons/thumb/a/a0/Shreya_Ghoshal_Behindwoods_Gold_Icons_Awards_2023_%28cropped%29.jpg/500px-Shreya_Ghoshal_Behindwoods_Gold_Icons_Awards_2023_%28cropped%29.jpg",
+        "Pritam" to "https://upload.wikimedia.org/wikipedia/commons/thumb/7/7b/Pritam_at_the_Filmfare_Glamour_and_Style_Awards_2016.jpg/500px-Pritam_at_the_Filmfare_Glamour_and_Style_Awards_2016.jpg",
+        "Sonu Nigam" to "https://upload.wikimedia.org/wikipedia/commons/thumb/6/69/Sonu_Nigam_in_2017.jpg/500px-Sonu_Nigam_in_2017.jpg",
+        "AP Dhillon" to "https://upload.wikimedia.org/wikipedia/commons/thumb/9/95/AP_Dhillon_CA.jpg/500px-AP_Dhillon_CA.jpg",
+        "Badshah" to "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c5/Badshah_at_the_launch_of_his_song_%E2%80%98Heartless%E2%80%99_%28cropped%29.jpg/500px-Badshah_at_the_launch_of_his_song_%E2%80%98Heartless%E2%80%99_%28cropped%29.jpg",
+        "Jubin Nautiyal" to "https://upload.wikimedia.org/wikipedia/commons/thumb/9/90/Jubin_Nauityal_at_the_Good_Homes_Awards_2015.jpg/500px-Jubin_Nauityal_at_the_Good_Homes_Awards_2015.jpg",
+        "Neha Kakkar" to "https://upload.wikimedia.org/wikipedia/commons/thumb/8/87/Neha_Kakkar_in_2019.jpg/500px-Neha_Kakkar_in_2019.jpg",
+        "Atif Aslam" to "https://upload.wikimedia.org/wikipedia/commons/thumb/2/2d/Atif_Aslam_at_Badlapur_%28cropped%29.jpg/500px-Atif_Aslam_at_Badlapur_%28cropped%29.jpg",
+        "Taylor Swift" to "https://upload.wikimedia.org/wikipedia/commons/thumb/b/b1/Taylor_Swift_at_the_2023_MTV_Video_Music_Awards_4.jpg/500px-Taylor_Swift_at_the_2023_MTV_Video_Music_Awards_4.jpg",
+        "Ed Sheeran" to "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c1/Ed_Sheeran-6886_%28cropped%29.jpg/500px-Ed_Sheeran-6886_%28cropped%29.jpg",
+        "The Weeknd" to "https://upload.wikimedia.org/wikipedia/commons/thumb/a/a0/The_Weeknd_Cannes_2023.png/500px-The_Weeknd_Cannes_2023.png",
+        "Bruno Mars" to "https://upload.wikimedia.org/wikipedia/commons/thumb/8/8e/Bruno_Mars_2017.jpg/500px-Bruno_Mars_2017.jpg"
+    )
+
+    private const val FALLBACK_SINGER_ART = "https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=400&auto=format&fit=crop&q=80"
+
+    private fun art(name: String): String = VERIFIED_ARTWORK[name] ?: FALLBACK_SINGER_ART
+
+    private fun entry(
+        name: String,
+        cat: ArtistRegionCategory,
+        sub: String,
+        lang: String,
+        aliases: List<String> = emptyList()
+    ) = RegisteredArtist(name, cat, sub, art(name), aliases, lang)
+
+    val allArtists: List<RegisteredArtist> = listOf(
+        // 1. Bollywood / Hindi Playback - Male
+        entry("Arijit Singh", ArtistRegionCategory.BOLLYWOOD, "Male Playback", "Hindi", listOf("arijit")),
+        entry("Sonu Nigam", ArtistRegionCategory.BOLLYWOOD, "Male Playback", "Hindi", listOf("sonu")),
+        entry("Udit Narayan", ArtistRegionCategory.BOLLYWOOD, "Male Playback", "Hindi", listOf("udit")),
+        entry("Kumar Sanu", ArtistRegionCategory.BOLLYWOOD, "Male Playback", "Hindi", listOf("sanu")),
+        entry("KK", ArtistRegionCategory.BOLLYWOOD, "Male Playback", "Hindi", listOf("krishnakumar kunnath", "kay kay")),
+        entry("Shaan", ArtistRegionCategory.BOLLYWOOD, "Male Playback", "Hindi", listOf("shantanu mukherjee")),
+        entry("Mohit Chauhan", ArtistRegionCategory.BOLLYWOOD, "Male Playback", "Hindi"),
+        entry("Atif Aslam", ArtistRegionCategory.BOLLYWOOD, "Male Playback", "Hindi", listOf("atif")),
+        entry("Jubin Nautiyal", ArtistRegionCategory.BOLLYWOOD, "Male Playback", "Hindi", listOf("jubin")),
+        entry("Armaan Malik", ArtistRegionCategory.BOLLYWOOD, "Male Playback", "Hindi", listOf("armaan")),
+        entry("Ankit Tiwari", ArtistRegionCategory.BOLLYWOOD, "Male Playback", "Hindi"),
+        entry("Vishal Mishra", ArtistRegionCategory.BOLLYWOOD, "Male Playback", "Hindi"),
+        entry("Benny Dayal", ArtistRegionCategory.BOLLYWOOD, "Male Playback", "Hindi"),
+        entry("Javed Ali", ArtistRegionCategory.BOLLYWOOD, "Male Playback", "Hindi"),
+        entry("Rahat Fateh Ali Khan", ArtistRegionCategory.BOLLYWOOD, "Male Playback", "Hindi", listOf("rahat", "rfak")),
+        entry("Kailash Kher", ArtistRegionCategory.BOLLYWOOD, "Male Playback", "Hindi"),
+        entry("Mika Singh", ArtistRegionCategory.BOLLYWOOD, "Male Playback", "Hindi", listOf("mika")),
+        entry("Himesh Reshammiya", ArtistRegionCategory.BOLLYWOOD, "Male Playback", "Hindi", listOf("himesh")),
+        entry("Sukhwinder Singh", ArtistRegionCategory.BOLLYWOOD, "Male Playback", "Hindi"),
+        entry("Shankar Mahadevan", ArtistRegionCategory.BOLLYWOOD, "Male Playback", "Hindi"),
+        entry("Vishal Dadlani", ArtistRegionCategory.BOLLYWOOD, "Male Playback", "Hindi"),
+        entry("K.K. Menon", ArtistRegionCategory.BOLLYWOOD, "Male Playback", "Hindi", listOf("kk menon")),
+        entry("Adnan Sami", ArtistRegionCategory.BOLLYWOOD, "Male Playback", "Hindi"),
+        entry("Amit Trivedi", ArtistRegionCategory.BOLLYWOOD, "Male Playback", "Hindi"),
+        entry("Sachet Tandon", ArtistRegionCategory.BOLLYWOOD, "Male Playback", "Hindi", listOf("sachet")),
+        entry("B Praak", ArtistRegionCategory.BOLLYWOOD, "Male Playback", "Hindi", listOf("bpraak")),
+        entry("Papon", ArtistRegionCategory.BOLLYWOOD, "Male Playback", "Hindi", listOf("angaraag mahanta")),
+        entry("Darshan Raval", ArtistRegionCategory.BOLLYWOOD, "Male Playback", "Hindi", listOf("darshan")),
+        entry("Gajendra Verma", ArtistRegionCategory.BOLLYWOOD, "Male Playback", "Hindi"),
+        entry("Anuv Jain", ArtistRegionCategory.BOLLYWOOD, "Male Playback", "Hindi"),
+        entry("Aditya Narayan", ArtistRegionCategory.BOLLYWOOD, "Male Playback", "Hindi"),
+        // 1. Bollywood / Hindi Playback - Female
+        entry("Shreya Ghoshal", ArtistRegionCategory.BOLLYWOOD, "Female Playback", "Hindi", listOf("shreya")),
+        entry("Sunidhi Chauhan", ArtistRegionCategory.BOLLYWOOD, "Female Playback", "Hindi", listOf("sunidhi")),
+        entry("Alka Yagnik", ArtistRegionCategory.BOLLYWOOD, "Female Playback", "Hindi", listOf("alka")),
+        entry("Neha Kakkar", ArtistRegionCategory.BOLLYWOOD, "Female Playback", "Hindi", listOf("neha")),
+        entry("Tulsi Kumar", ArtistRegionCategory.BOLLYWOOD, "Female Playback", "Hindi"),
+        entry("Palak Muchhal", ArtistRegionCategory.BOLLYWOOD, "Female Playback", "Hindi"),
+        entry("Monali Thakur", ArtistRegionCategory.BOLLYWOOD, "Female Playback", "Hindi"),
+        entry("Shilpa Rao", ArtistRegionCategory.BOLLYWOOD, "Female Playback", "Hindi"),
+        entry("Neeti Mohan", ArtistRegionCategory.BOLLYWOOD, "Female Playback", "Hindi"),
+        entry("Shalmali Kholgade", ArtistRegionCategory.BOLLYWOOD, "Female Playback", "Hindi"),
+        entry("Jonita Gandhi", ArtistRegionCategory.BOLLYWOOD, "Female Playback", "Hindi"),
+        entry("Kanika Kapoor", ArtistRegionCategory.BOLLYWOOD, "Female Playback", "Hindi"),
+        entry("Asees Kaur", ArtistRegionCategory.BOLLYWOOD, "Female Playback", "Hindi", listOf("asees")),
+        entry("Dhvani Bhanushali", ArtistRegionCategory.BOLLYWOOD, "Female Playback", "Hindi"),
+        entry("Jasmine Sandlas", ArtistRegionCategory.BOLLYWOOD, "Female Playback", "Hindi"),
+        entry("Rekha Bhardwaj", ArtistRegionCategory.BOLLYWOOD, "Female Playback", "Hindi"),
+        entry("Kavita Krishnamurthy", ArtistRegionCategory.BOLLYWOOD, "Female Playback", "Hindi"),
+        entry("Sadhana Sargam", ArtistRegionCategory.BOLLYWOOD, "Female Playback", "Hindi"),
+        entry("Chinmayi", ArtistRegionCategory.BOLLYWOOD, "Female Playback", "Hindi", listOf("chinmayi sripada")),
+        entry("Harshdeep Kaur", ArtistRegionCategory.BOLLYWOOD, "Female Playback", "Hindi"),
+        entry("Antara Mitra", ArtistRegionCategory.BOLLYWOOD, "Female Playback", "Hindi"),
+        entry("Shreya Jain", ArtistRegionCategory.BOLLYWOOD, "Female Playback", "Hindi"),
+        entry("Anuradha Paudwal", ArtistRegionCategory.BOLLYWOOD, "Female Playback", "Hindi"),
+        entry("Madhubanti Bagchi", ArtistRegionCategory.BOLLYWOOD, "Female Playback", "Hindi"),
+        entry("Shilpa Shinde", ArtistRegionCategory.BOLLYWOOD, "Female Playback", "Hindi"),
+
+        // 2. Punjabi Singers - Male
+        entry("Diljit Dosanjh", ArtistRegionCategory.PUNJABI, "Male Punjabi", "Punjabi", listOf("diljit")),
+        entry("Karan Aujla", ArtistRegionCategory.PUNJABI, "Male Punjabi", "Punjabi", listOf("aujla")),
+        entry("AP Dhillon", ArtistRegionCategory.PUNJABI, "Male Punjabi", "Punjabi", listOf("ap dhillon", "amritpal dhillon")),
+        entry("Shubh", ArtistRegionCategory.PUNJABI, "Male Punjabi", "Punjabi"),
+        entry("Sidhu Moose Wala", ArtistRegionCategory.PUNJABI, "Male Punjabi", "Punjabi", listOf("sidhu", "moosewala", "moose wala")),
+        entry("Guru Randhawa", ArtistRegionCategory.PUNJABI, "Male Punjabi", "Punjabi", listOf("guru")),
+        entry("Yo Yo Honey Singh", ArtistRegionCategory.PUNJABI, "Male Punjabi", "Punjabi", listOf("honey singh", "yo yo")),
+        entry("Badshah", ArtistRegionCategory.PUNJABI, "Male Punjabi", "Punjabi"),
+        entry("Harrdy Sandhu", ArtistRegionCategory.PUNJABI, "Male Punjabi", "Punjabi", listOf("hardy sandhu")),
+        entry("Jass Manak", ArtistRegionCategory.PUNJABI, "Male Punjabi", "Punjabi"),
+        entry("Parmish Verma", ArtistRegionCategory.PUNJABI, "Male Punjabi", "Punjabi"),
+        entry("Ammy Virk", ArtistRegionCategory.PUNJABI, "Male Punjabi", "Punjabi"),
+        entry("Gippy Grewal", ArtistRegionCategory.PUNJABI, "Male Punjabi", "Punjabi"),
+        entry("Ninja", ArtistRegionCategory.PUNJABI, "Male Punjabi", "Punjabi"),
+        entry("Ranjit Bawa", ArtistRegionCategory.PUNJABI, "Male Punjabi", "Punjabi"),
+        entry("Amrit Maan", ArtistRegionCategory.PUNJABI, "Male Punjabi", "Punjabi"),
+        entry("Jassie Gill", ArtistRegionCategory.PUNJABI, "Male Punjabi", "Punjabi", listOf("jassi gill")),
+        entry("Mankirt Aulakh", ArtistRegionCategory.PUNJABI, "Male Punjabi", "Punjabi"),
+        entry("Sharry Mann", ArtistRegionCategory.PUNJABI, "Male Punjabi", "Punjabi"),
+        entry("Sajjan Adeeb", ArtistRegionCategory.PUNJABI, "Male Punjabi", "Punjabi"),
+        entry("Jordan Sandhu", ArtistRegionCategory.PUNJABI, "Male Punjabi", "Punjabi"),
+        entry("Garry Sandhu", ArtistRegionCategory.PUNJABI, "Male Punjabi", "Punjabi"),
+        entry("Pav Dharia", ArtistRegionCategory.PUNJABI, "Male Punjabi", "Punjabi"),
+        entry("Mickey Singh", ArtistRegionCategory.PUNJABI, "Male Punjabi", "Punjabi"),
+        entry("R Nait", ArtistRegionCategory.PUNJABI, "Male Punjabi", "Punjabi"),
+        entry("Kaka", ArtistRegionCategory.PUNJABI, "Male Punjabi", "Punjabi"),
+        entry("Singga", ArtistRegionCategory.PUNJABI, "Male Punjabi", "Punjabi"),
+        entry("Khan Bhaini", ArtistRegionCategory.PUNJABI, "Male Punjabi", "Punjabi"),
+        entry("Talwiinder", ArtistRegionCategory.PUNJABI, "Male Punjabi", "Punjabi", listOf("talwinder")),
+        entry("Cheema Y", ArtistRegionCategory.PUNJABI, "Male Punjabi", "Punjabi"),
+        entry("Gurinder Gill", ArtistRegionCategory.PUNJABI, "Male Punjabi", "Punjabi"),
+        entry("Ikka", ArtistRegionCategory.PUNJABI, "Male Punjabi", "Punjabi"),
+        entry("Raftaar", ArtistRegionCategory.PUNJABI, "Male Punjabi", "Punjabi"),
+        entry("Bohemia", ArtistRegionCategory.PUNJABI, "Male Punjabi", "Punjabi"),
+        entry("Sukha", ArtistRegionCategory.PUNJABI, "Male Punjabi", "Punjabi"),
+        entry("Prem Dhillon", ArtistRegionCategory.PUNJABI, "Male Punjabi", "Punjabi"),
+        entry("Navaan Sandhu", ArtistRegionCategory.PUNJABI, "Male Punjabi", "Punjabi"),
+        entry("Sartaj Virk", ArtistRegionCategory.PUNJABI, "Male Punjabi", "Punjabi"),
+        entry("Satinder Sartaaj", ArtistRegionCategory.PUNJABI, "Male Punjabi", "Punjabi", listOf("sartaaj")),
+        entry("Gurnam Bhullar", ArtistRegionCategory.PUNJABI, "Male Punjabi", "Punjabi"),
+        entry("The PropheC", ArtistRegionCategory.PUNJABI, "Male Punjabi", "Punjabi", listOf("prophec")),
+        entry("Shinda Kahlon", ArtistRegionCategory.PUNJABI, "Male Punjabi", "Punjabi"),
+        // 2. Punjabi Singers - Female
+        entry("Sunanda Sharma", ArtistRegionCategory.PUNJABI, "Female Punjabi", "Punjabi"),
+        entry("Nimrat Khaira", ArtistRegionCategory.PUNJABI, "Female Punjabi", "Punjabi"),
+        entry("Jenny Johal", ArtistRegionCategory.PUNJABI, "Female Punjabi", "Punjabi"),
+        entry("Miss Pooja", ArtistRegionCategory.PUNJABI, "Female Punjabi", "Punjabi"),
+        entry("Kaur B", ArtistRegionCategory.PUNJABI, "Female Punjabi", "Punjabi"),
+        entry("Gurlez Akhtar", ArtistRegionCategory.PUNJABI, "Female Punjabi", "Punjabi"),
+        entry("Afsana Khan", ArtistRegionCategory.PUNJABI, "Female Punjabi", "Punjabi"),
+        entry("Shipra Goyal", ArtistRegionCategory.PUNJABI, "Female Punjabi", "Punjabi"),
+        entry("Simar Kaur", ArtistRegionCategory.PUNJABI, "Female Punjabi", "Punjabi"),
+        entry("Neha Bhasin", ArtistRegionCategory.PUNJABI, "Female Punjabi", "Punjabi"),
+        entry("Ritu Bhaggi", ArtistRegionCategory.PUNJABI, "Female Punjabi", "Punjabi"),
+        entry("Sukhdeep Grewal", ArtistRegionCategory.PUNJABI, "Female Punjabi", "Punjabi"),
+        entry("Prabh Gill", ArtistRegionCategory.PUNJABI, "Female/Collab Punjabi", "Punjabi"),
+
+        // 3. Haryanvi Singers - Male
+        entry("Masoom Sharma", ArtistRegionCategory.HARYANVI, "Male Haryanvi", "Haryanvi", listOf("masoom")),
+        entry("KD", ArtistRegionCategory.HARYANVI, "Male Haryanvi", "Haryanvi", listOf("kuldeep kaushik", "kd haryanvi")),
+        entry("Amit Saini Rohtakiya", ArtistRegionCategory.HARYANVI, "Male Haryanvi", "Haryanvi", listOf("amit saini")),
+        entry("Khasa Aala Chahar", ArtistRegionCategory.HARYANVI, "Male Haryanvi", "Haryanvi", listOf("khasa aala")),
+        entry("Gulzaar Chhaniwala", ArtistRegionCategory.HARYANVI, "Male Haryanvi", "Haryanvi", listOf("gulzaar")),
+        entry("Raju Punjabi", ArtistRegionCategory.HARYANVI, "Male Haryanvi", "Haryanvi"),
+        entry("Ajay Hooda", ArtistRegionCategory.HARYANVI, "Male Haryanvi", "Haryanvi"),
+        entry("Diler Kharkiya", ArtistRegionCategory.HARYANVI, "Male Haryanvi", "Haryanvi"),
+        entry("Amanraj Gill", ArtistRegionCategory.HARYANVI, "Male Haryanvi", "Haryanvi"),
+        entry("Bintu Pabra", ArtistRegionCategory.HARYANVI, "Male Haryanvi", "Haryanvi"),
+        entry("UK Haryanvi", ArtistRegionCategory.HARYANVI, "Male Haryanvi", "Haryanvi"),
+        entry("Surender Romio", ArtistRegionCategory.HARYANVI, "Male Haryanvi", "Haryanvi"),
+        entry("Raj Mawar", ArtistRegionCategory.HARYANVI, "Male Haryanvi", "Haryanvi"),
+        entry("Vikas Kumar", ArtistRegionCategory.HARYANVI, "Male Haryanvi", "Haryanvi"),
+        entry("Devender Ahlawat", ArtistRegionCategory.HARYANVI, "Male Haryanvi", "Haryanvi"),
+        entry("DG Immortals", ArtistRegionCategory.HARYANVI, "Male Haryanvi", "Haryanvi"),
+        entry("Dhanda Nyoliwala", ArtistRegionCategory.HARYANVI, "Male Haryanvi", "Haryanvi", listOf("dhanda")),
+        entry("KD Desi Rock", ArtistRegionCategory.HARYANVI, "Male Haryanvi", "Haryanvi"),
+        entry("Amit Dhull", ArtistRegionCategory.HARYANVI, "Male Haryanvi", "Haryanvi"),
+        entry("TR Panchal", ArtistRegionCategory.HARYANVI, "Male Haryanvi", "Haryanvi"),
+        entry("Mohit Sharma", ArtistRegionCategory.HARYANVI, "Male Haryanvi", "Haryanvi"),
+        entry("Banjaare", ArtistRegionCategory.HARYANVI, "Male Haryanvi", "Haryanvi"),
+        // 3. Haryanvi Singers - Female
+        entry("Renuka Panwar", ArtistRegionCategory.HARYANVI, "Female Haryanvi", "Haryanvi", listOf("renuka")),
+        entry("Ruchika Jangid", ArtistRegionCategory.HARYANVI, "Female Haryanvi", "Haryanvi", listOf("ruchika")),
+        entry("Anjali 99", ArtistRegionCategory.HARYANVI, "Female Haryanvi", "Haryanvi"),
+        entry("Komal Chaudhary", ArtistRegionCategory.HARYANVI, "Female Haryanvi", "Haryanvi"),
+        entry("Nonu Rana", ArtistRegionCategory.HARYANVI, "Female Haryanvi", "Haryanvi"),
+        entry("Swara Verma", ArtistRegionCategory.HARYANVI, "Female Haryanvi", "Haryanvi"),
+        entry("Sheenam Katholic", ArtistRegionCategory.HARYANVI, "Female Haryanvi", "Haryanvi"),
+        entry("AK Jatti", ArtistRegionCategory.HARYANVI, "Female Haryanvi", "Haryanvi"),
+        entry("Mahi Panchal", ArtistRegionCategory.HARYANVI, "Female Haryanvi", "Haryanvi"),
+        entry("Priya", ArtistRegionCategory.HARYANVI, "Female Haryanvi", "Haryanvi", listOf("priya haryanvi")),
+        entry("Kanchan Nagar", ArtistRegionCategory.HARYANVI, "Female Haryanvi", "Haryanvi"),
+        entry("Sushila Takhar", ArtistRegionCategory.HARYANVI, "Female Haryanvi", "Haryanvi"),
+        entry("Manisha Sharma", ArtistRegionCategory.HARYANVI, "Female Haryanvi", "Haryanvi"),
+
+        // 4. Indian Independent / Indie Pop
+        entry("Prateek Kuhad", ArtistRegionCategory.INDIE, "Indie Pop", "Hindi", listOf("kuhad")),
+        entry("King", ArtistRegionCategory.INDIE, "Indie Pop", "Hindi", listOf("king rocco")),
+        entry("Zaeden", ArtistRegionCategory.INDIE, "Indie Pop", "Hindi"),
+        entry("When Chai Met Toast", ArtistRegionCategory.INDIE, "Indie Pop", "English"),
+        entry("The Local Train", ArtistRegionCategory.INDIE, "Indie Rock", "Hindi"),
+        entry("Ritviz", ArtistRegionCategory.INDIE, "Indie Electronic", "Hindi"),
+        entry("Mitraz", ArtistRegionCategory.INDIE, "Indie Pop", "Hindi"),
+        entry("Aditya Rikhari", ArtistRegionCategory.INDIE, "Indie Pop", "Hindi"),
+        entry("Taba Chake", ArtistRegionCategory.INDIE, "Indie Folk", "Hindi"),
+        entry("Arjun Kanungo", ArtistRegionCategory.INDIE, "Indie Pop", "Hindi"),
+        entry("Sachet-Parampara", ArtistRegionCategory.INDIE, "Indie Pop", "Hindi", listOf("sachet parampara")),
+        entry("Faheem Abdullah", ArtistRegionCategory.INDIE, "Indie Pop", "Hindi"),
+        entry("Kushagra", ArtistRegionCategory.INDIE, "Indie Pop", "Hindi"),
+        entry("Raghav Chaitanya", ArtistRegionCategory.INDIE, "Indie Pop", "Hindi"),
+        entry("OAFF", ArtistRegionCategory.INDIE, "Indie Pop", "Hindi"),
+        entry("Savera", ArtistRegionCategory.INDIE, "Indie Pop", "Hindi"),
+        entry("Nikhita Gandhi", ArtistRegionCategory.INDIE, "Indie Pop", "Hindi"),
+        entry("Lisa Mishra", ArtistRegionCategory.INDIE, "Indie Pop", "Hindi"),
+        entry("Shirley Setia", ArtistRegionCategory.INDIE, "Indie Pop", "Hindi"),
+        entry("Amaal Mallik", ArtistRegionCategory.INDIE, "Indie Pop", "Hindi"),
+        entry("Jasleen Royal", ArtistRegionCategory.INDIE, "Indie Pop", "Hindi", listOf("jasleen")),
+        entry("Sanam", ArtistRegionCategory.INDIE, "Indie Pop", "Hindi", listOf("sanam puri")),
+        entry("Yashraj", ArtistRegionCategory.INDIE, "Indie Pop", "Hindi"),
+        entry("Hanumankind", ArtistRegionCategory.INDIE, "Indie Rap", "English"),
+
+        // 5. South Indian - Tamil
+        entry("Anirudh Ravichander", ArtistRegionCategory.SOUTH_INDIAN, "Tamil", "Tamil", listOf("anirudh")),
+        entry("Sid Sriram", ArtistRegionCategory.SOUTH_INDIAN, "Tamil & Telugu", "Tamil"),
+        entry("Dhee", ArtistRegionCategory.SOUTH_INDIAN, "Tamil", "Tamil"),
+        entry("A.R. Rahman", ArtistRegionCategory.SOUTH_INDIAN, "Tamil & Hindi", "Tamil", listOf("ar rahman", "rahman")),
+        entry("Shweta Mohan", ArtistRegionCategory.SOUTH_INDIAN, "Tamil", "Tamil"),
+        entry("Haricharan", ArtistRegionCategory.SOUTH_INDIAN, "Tamil", "Tamil"),
+        entry("Vijay Yesudas", ArtistRegionCategory.SOUTH_INDIAN, "Tamil & Malayalam", "Tamil"),
+        entry("Saindhavi", ArtistRegionCategory.SOUTH_INDIAN, "Tamil", "Tamil"),
+        entry("Sean Roldan", ArtistRegionCategory.SOUTH_INDIAN, "Tamil", "Tamil"),
+        entry("S.P. Charan", ArtistRegionCategory.SOUTH_INDIAN, "Tamil & Telugu", "Tamil", listOf("sp charan", "s p charan")),
+        entry("Andrea Jeremiah", ArtistRegionCategory.SOUTH_INDIAN, "Tamil", "Tamil"),
+        entry("Sai Abhyankkar", ArtistRegionCategory.SOUTH_INDIAN, "Tamil", "Tamil"),
+        // 5. South Indian - Telugu
+        entry("Anurag Kulkarni", ArtistRegionCategory.SOUTH_INDIAN, "Telugu", "Telugu"),
+        entry("Ram Miriyala", ArtistRegionCategory.SOUTH_INDIAN, "Telugu", "Telugu"),
+        entry("Mangli", ArtistRegionCategory.SOUTH_INDIAN, "Telugu", "Telugu"),
+        entry("Rahul Sipligunj", ArtistRegionCategory.SOUTH_INDIAN, "Telugu", "Telugu"),
+        entry("Karthik", ArtistRegionCategory.SOUTH_INDIAN, "Telugu", "Telugu", listOf("karthik singer")),
+        entry("Geetha Madhuri", ArtistRegionCategory.SOUTH_INDIAN, "Telugu", "Telugu"),
+        entry("Revanth", ArtistRegionCategory.SOUTH_INDIAN, "Telugu", "Telugu"),
+        // 5. South Indian - Malayalam
+        entry("K. S. Harisankar", ArtistRegionCategory.SOUTH_INDIAN, "Malayalam", "Malayalam", listOf("ks harisankar", "harisankar")),
+        entry("Vineeth Sreenivasan", ArtistRegionCategory.SOUTH_INDIAN, "Malayalam", "Malayalam"),
+        entry("Sithara Krishnakumar", ArtistRegionCategory.SOUTH_INDIAN, "Malayalam", "Malayalam", listOf("sithara")),
+        entry("K. S. Chithra", ArtistRegionCategory.SOUTH_INDIAN, "Malayalam", "Malayalam", listOf("ks chithra", "chithra")),
+        entry("Job Kurian", ArtistRegionCategory.SOUTH_INDIAN, "Malayalam", "Malayalam"),
+        entry("Sooraj Santhosh", ArtistRegionCategory.SOUTH_INDIAN, "Malayalam", "Malayalam"),
+        entry("Sushin Shyam", ArtistRegionCategory.SOUTH_INDIAN, "Malayalam", "Malayalam"),
+        entry("Pradeep Kumar", ArtistRegionCategory.SOUTH_INDIAN, "Malayalam", "Malayalam"),
+        entry("Dabzee", ArtistRegionCategory.SOUTH_INDIAN, "Malayalam", "Malayalam"),
+        // 5. South Indian - Kannada
+        entry("Vijay Prakash", ArtistRegionCategory.SOUTH_INDIAN, "Kannada", "Kannada"),
+        entry("Arjun Janya", ArtistRegionCategory.SOUTH_INDIAN, "Kannada", "Kannada"),
+        entry("Raghu Dixit", ArtistRegionCategory.SOUTH_INDIAN, "Kannada", "Kannada"),
+        entry("Sanjith Hegde", ArtistRegionCategory.SOUTH_INDIAN, "Kannada", "Kannada"),
+        entry("Chandan Shetty", ArtistRegionCategory.SOUTH_INDIAN, "Kannada", "Kannada"),
+        entry("Vasishta N. Simha", ArtistRegionCategory.SOUTH_INDIAN, "Kannada", "Kannada", listOf("vasishta simha")),
+        entry("Shashank Sheshagiri", ArtistRegionCategory.SOUTH_INDIAN, "Kannada", "Kannada"),
+        entry("Ananya Bhat", ArtistRegionCategory.SOUTH_INDIAN, "Kannada", "Kannada"),
+        entry("Vasuki Vaibhav", ArtistRegionCategory.SOUTH_INDIAN, "Kannada", "Kannada"),
+
+        // 6. Indian Rap / Hip-Hop
+        entry("Divine", ArtistRegionCategory.HIP_HOP, "Indian Hip-Hop", "Hindi", listOf("vivian fernandes")),
+        entry("Emiway Bantai", ArtistRegionCategory.HIP_HOP, "Indian Hip-Hop", "Hindi", listOf("emiway")),
+        entry("MC Stan", ArtistRegionCategory.HIP_HOP, "Indian Hip-Hop", "Hindi"),
+        entry("KR\$NA", ArtistRegionCategory.HIP_HOP, "Indian Hip-Hop", "Hindi", listOf("krsna", "krishna")),
+        entry("Seedhe Maut", ArtistRegionCategory.HIP_HOP, "Indian Hip-Hop", "Hindi"),
+        entry("Fotty Seven", ArtistRegionCategory.HIP_HOP, "Indian Hip-Hop", "Hindi"),
+        entry("Dino James", ArtistRegionCategory.HIP_HOP, "Indian Hip-Hop", "Hindi"),
+        entry("Brodha V", ArtistRegionCategory.HIP_HOP, "Indian Hip-Hop", "English"),
+        entry("Muhfaad", ArtistRegionCategory.HIP_HOP, "Indian Hip-Hop", "Hindi"),
+        entry("Karma", ArtistRegionCategory.HIP_HOP, "Indian Hip-Hop", "Hindi", listOf("karma rapper")),
+        entry("Sikander Kahlon", ArtistRegionCategory.HIP_HOP, "Punjabi Hip-Hop", "Punjabi"),
+        entry("Paradox", ArtistRegionCategory.HIP_HOP, "Indian Hip-Hop", "Hindi"),
+        entry("Rebel 7", ArtistRegionCategory.HIP_HOP, "Indian Hip-Hop", "Hindi"),
+        entry("MC Square", ArtistRegionCategory.HIP_HOP, "Haryanvi Hip-Hop", "Haryanvi"),
+        entry("GD 47", ArtistRegionCategory.HIP_HOP, "Indian Hip-Hop", "Hindi")
+    ).distinctBy { it.name.lowercase() }
+
+    fun toDomainArtists(category: ArtistRegionCategory? = null): List<Artist> {
+        val list = if (category == null) allArtists else allArtists.filter { it.category == category }
+        return list.map {
+            Artist(
+                name = it.name,
+                songCount = 50,
+                artworkUri = it.artworkUri
+            )
+        }
+    }
+
+    /**
+     * Resolves an exact or close singer match when the user types an artist's name or alias.
+     */
+    fun findExactOrCloseArtist(query: String): RegisteredArtist? {
+        val q = query.trim().lowercase()
+        if (q.length < 2) return null
+
+        // Clean trailing/leading common search words like "songs", "best of", "hits"
+        val cleaned = q
+            .replace(" songs", "")
+            .replace(" top hits", "")
+            .replace(" hits", "")
+            .replace(" playlist", "")
+            .replace(" albums", "")
+            .replace("best of ", "")
+            .replace("this is ", "")
+            .trim()
+        if (cleaned.length < 2) return null
+
+        return allArtists.firstOrNull { a ->
+            a.name.equals(cleaned, ignoreCase = true) ||
+                a.aliases.any { it.equals(cleaned, ignoreCase = true) }
+        } ?: allArtists.firstOrNull { a ->
+            a.name.lowercase().startsWith(cleaned) && cleaned.length >= 4
+        }
+    }
+
+    /**
+     * Finds all matching registered singers for Search's Artist Spotlight & Directory.
+     */
+    fun findMatchingArtists(query: String): List<RegisteredArtist> {
+        val q = query.trim().lowercase()
+        if (q.isBlank()) return emptyList()
+        val exact = findExactOrCloseArtist(q)
+        val matches = allArtists.filter { a ->
+            a.name.lowercase().contains(q) ||
+                q.contains(a.name.lowercase()) ||
+                a.aliases.any { it.lowercase().contains(q) || q.contains(it.lowercase()) }
+        }
+        return if (exact != null) {
+            (listOf(exact) + matches).distinctBy { it.name.lowercase() }
+        } else {
+            matches
+        }
+    }
+}

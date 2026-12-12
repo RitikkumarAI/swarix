@@ -53,6 +53,11 @@ fun ArtistProfileScreen(
     onDownloadAll: ((List<Song>) -> Unit)? = null,
     isBatchDownloading: Boolean = false,
     batchProgress: Pair<Int, Int> = 0 to 0,
+    artistAlbums: List<com.example.data.repository.ArtistAlbumItem> = emptyList(),
+    artistPlaylists: List<com.example.data.repository.ArtistPlaylistBundle> = emptyList(),
+    isLoadingCatalog: Boolean = false,
+    onAlbumClick: ((com.example.data.repository.ArtistAlbumItem) -> Unit)? = null,
+    onPlaylistClick: ((com.example.data.repository.ArtistPlaylistBundle) -> Unit)? = null,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -63,37 +68,37 @@ fun ArtistProfileScreen(
     val biographyState by artistViewModel.biographyState.collectAsStateWithLifecycle()
 
     val fallbackArtists = remember {
-        listOf(
-            Artist("Arijit Singh", 58, "https://upload.wikimedia.org/wikipedia/commons/thumb/b/b7/Arijit_Singh_performance_at_Chandigarh_2025.jpg/500px-Arijit_Singh_performance_at_Chandigarh_2025.jpg"),
-            Artist("Diljit Dosanjh", 32, "https://upload.wikimedia.org/wikipedia/commons/thumb/e/e2/Diljit_Dosanjh.jpg/500px-Diljit_Dosanjh.jpg"),
-            Artist("Sidhu Moose Wala", 44, "https://upload.wikimedia.org/wikipedia/commons/thumb/7/7a/Sidhu_Moose_Wala_during_the_shooting_of_his_film_Moosa_Jatt_%28cropped%29.jpg/500px-Sidhu_Moose_Wala_during_the_shooting_of_his_film_Moosa_Jatt_%28cropped%29.jpg"),
-            Artist("Shreya Ghoshal", 42, "https://upload.wikimedia.org/wikipedia/commons/thumb/a/a0/Shreya_Ghoshal_Behindwoods_Gold_Icons_Awards_2023_%28cropped%29.jpg/500px-Shreya_Ghoshal_Behindwoods_Gold_Icons_Awards_2023_%28cropped%29.jpg"),
-            Artist("Pritam", 35, "https://upload.wikimedia.org/wikipedia/commons/thumb/7/7b/Pritam_at_the_Filmfare_Glamour_and_Style_Awards_2016.jpg/500px-Pritam_at_the_Filmfare_Glamour_and_Style_Awards_2016.jpg"),
-            Artist("Sonu Nigam", 40, "https://upload.wikimedia.org/wikipedia/commons/thumb/6/69/Sonu_Nigam_in_2017.jpg/500px-Sonu_Nigam_in_2017.jpg"),
-            Artist("AP Dhillon", 22, "https://upload.wikimedia.org/wikipedia/commons/thumb/9/95/AP_Dhillon_CA.jpg/500px-AP_Dhillon_CA.jpg"),
-            Artist("Badshah", 30, "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c5/Badshah_at_the_launch_of_his_song_%E2%80%98Heartless%E2%80%99_%28cropped%29.jpg/500px-Badshah_at_the_launch_of_his_song_%E2%80%98Heartless%E2%80%99_%28cropped%29.jpg"),
-            Artist("Jubin Nautiyal", 28, "https://upload.wikimedia.org/wikipedia/commons/thumb/9/90/Jubin_Nauityal_at_the_Good_Homes_Awards_2015.jpg/500px-Jubin_Nauityal_at_the_Good_Homes_Awards_2015.jpg"),
-            Artist("Neha Kakkar", 25, "https://upload.wikimedia.org/wikipedia/commons/thumb/8/87/Neha_Kakkar_in_2019.jpg/500px-Neha_Kakkar_in_2019.jpg"),
-            Artist("Atif Aslam", 35, "https://upload.wikimedia.org/wikipedia/commons/thumb/2/2d/Atif_Aslam_at_Badlapur_%28cropped%29.jpg/500px-Atif_Aslam_at_Badlapur_%28cropped%29.jpg"),
-            Artist("Taylor Swift", 45, "https://upload.wikimedia.org/wikipedia/commons/thumb/b/b1/Taylor_Swift_at_the_2023_MTV_Video_Music_Awards_4.jpg/500px-Taylor_Swift_at_the_2023_MTV_Video_Music_Awards_4.jpg"),
-            Artist("Ed Sheeran", 38, "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c1/Ed_Sheeran-6886_%28cropped%29.jpg/500px-Ed_Sheeran-6886_%28cropped%29.jpg"),
-            Artist("The Weeknd", 34, "https://upload.wikimedia.org/wikipedia/commons/thumb/a/a0/The_Weeknd_Cannes_2023.png/500px-The_Weeknd_Cannes_2023.png"),
-            Artist("Bruno Mars", 30, "https://upload.wikimedia.org/wikipedia/commons/thumb/8/8e/Bruno_Mars_2017.jpg/500px-Bruno_Mars_2017.jpg")
-        )
+        com.example.core.catalog.ArtistCatalogRegistry.toDomainArtists().take(40)
     }
 
     val relatedArtists = remember(artistName) {
-        fallbackArtists.filter { !it.name.equals(artistName, ignoreCase = true) }
+        val currentCat = com.example.core.catalog.ArtistCatalogRegistry.findExactOrCloseArtist(artistName)?.category
+        val sameCat = if (currentCat != null) {
+            com.example.core.catalog.ArtistCatalogRegistry.toDomainArtists(currentCat)
+        } else {
+            fallbackArtists
+        }
+        (sameCat + fallbackArtists)
+            .distinctBy { it.name.lowercase() }
+            .filter { !it.name.equals(artistName, ignoreCase = true) }
+            .take(15)
     }
 
-    // Group songs into albums
-    val albums = remember(artistSongs) {
-        artistSongs
-            .filter { it.album.isNotBlank() }
+    // Combine server-fetched albums + song-grouped albums
+    val albums = remember(artistSongs, artistAlbums) {
+        val groupedFromSongs = artistSongs
+            .filter { it.album.isNotBlank() && !it.album.equals("Single", ignoreCase = true) && !it.album.equals("Swarix Music", ignoreCase = true) }
             .groupBy { it.album }
             .map { (albumTitle, tracks) ->
-                Triple(albumTitle, tracks.first().artworkUri, tracks)
+                com.example.data.repository.ArtistAlbumItem(
+                    id = "grp_${albumTitle.hashCode()}",
+                    title = albumTitle,
+                    artworkUri = tracks.firstOrNull { it.artworkUri.isNotBlank() }?.artworkUri.orEmpty(),
+                    tracks = tracks
+                )
             }
+        (artistAlbums + groupedFromSongs)
+            .distinctBy { it.title.lowercase() }
     }
 
     val singlesAndEPs = remember(artistSongs) {
@@ -285,17 +290,31 @@ fun ArtistProfileScreen(
                 }
             }
 
-            // Tab Selection: Popular / Discography / Albums / Bio
+            // Tab Selection: Popular / Albums / Playlists / All Songs / About
+            if (isLoadingCatalog) {
+                item {
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 4.dp),
+                        color = Color(0xFF1ED760),
+                        trackColor = colors.divider
+                    )
+                }
+            }
+
             item {
-                TabRow(
+                ScrollableTabRow(
                     selectedTabIndex = when (selectedTab) {
                         "Popular" -> 0
                         "Albums" -> 1
-                        "Discography" -> 2
-                        else -> 3
+                        "Playlists" -> 2
+                        "Discography" -> 3
+                        else -> 4
                     },
                     containerColor = colors.mainBackground,
-                    contentColor = colors.primaryAccent
+                    contentColor = colors.primaryAccent,
+                    edgePadding = 16.dp
                 ) {
                     Tab(
                         selected = selectedTab == "Popular",
@@ -305,12 +324,17 @@ fun ArtistProfileScreen(
                     Tab(
                         selected = selectedTab == "Albums",
                         onClick = { selectedTab = "Albums" },
-                        text = { Text("Albums", fontWeight = if (selectedTab == "Albums") FontWeight.Bold else FontWeight.Normal) }
+                        text = { Text("Albums (${albums.size})", fontWeight = if (selectedTab == "Albums") FontWeight.Bold else FontWeight.Normal) }
+                    )
+                    Tab(
+                        selected = selectedTab == "Playlists",
+                        onClick = { selectedTab = "Playlists" },
+                        text = { Text("Playlists (${artistPlaylists.size})", fontWeight = if (selectedTab == "Playlists") FontWeight.Bold else FontWeight.Normal) }
                     )
                     Tab(
                         selected = selectedTab == "Discography",
                         onClick = { selectedTab = "Discography" },
-                        text = { Text("All Songs", fontWeight = if (selectedTab == "Discography") FontWeight.Bold else FontWeight.Normal) }
+                        text = { Text("All Songs (${artistSongs.size})", fontWeight = if (selectedTab == "Discography") FontWeight.Bold else FontWeight.Normal) }
                     )
                     Tab(
                         selected = selectedTab == "Biography",
@@ -334,7 +358,7 @@ fun ArtistProfileScreen(
                         )
                     }
 
-                    items(artistSongs.take(8)) { song ->
+                    items(artistSongs.take(15), key = { "art_pop_${it.id}" }) { song ->
                         SongRowItem(
                             song = song,
                             isPlaying = false,
@@ -362,14 +386,16 @@ fun ArtistProfileScreen(
                                 contentPadding = PaddingValues(horizontal = 20.dp),
                                 horizontalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
-                                items(albums) { (albumTitle, artwork, tracks) ->
+                                items(albums, key = { "art_alb_row_${it.id}_${it.title}" }) { album ->
                                     Surface(
                                         modifier = Modifier
                                             .width(140.dp)
                                             .clip(RoundedCornerShape(12.dp))
                                             .bouncyClick {
-                                                if (tracks.isNotEmpty()) {
-                                                    onSongClick(tracks.first())
+                                                if (onAlbumClick != null) {
+                                                    onAlbumClick(album)
+                                                } else if (album.tracks.isNotEmpty()) {
+                                                    onSongClick(album.tracks.first())
                                                 }
                                             },
                                         color = colors.elevatedSurface
@@ -382,15 +408,15 @@ fun ArtistProfileScreen(
                                                     .background(colors.surface)
                                             ) {
                                                 AsyncImage(
-                                                    model = artwork,
-                                                    contentDescription = albumTitle,
+                                                    model = album.artworkUri,
+                                                    contentDescription = album.title,
                                                     contentScale = ContentScale.Crop,
                                                     modifier = Modifier.fillMaxSize()
                                                 )
                                             }
                                             Spacer(modifier = Modifier.height(8.dp))
                                             Text(
-                                                text = albumTitle,
+                                                text = album.title,
                                                 style = MaterialTheme.typography.bodyMedium.copy(
                                                     fontWeight = FontWeight.SemiBold,
                                                     color = colors.primaryText
@@ -399,7 +425,7 @@ fun ArtistProfileScreen(
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                             Text(
-                                                text = "${tracks.size} tracks",
+                                                text = if (album.tracks.isNotEmpty()) "${album.tracks.size} tracks" else "Album Release",
                                                 style = MaterialTheme.typography.bodySmall.copy(
                                                     color = colors.secondaryText,
                                                     fontSize = 11.sp
@@ -510,21 +536,23 @@ fun ArtistProfileScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = "No standalone albums found for this artist.",
+                                    text = if (isLoadingCatalog) "Loading albums..." else "No standalone albums found for this artist.",
                                     style = MaterialTheme.typography.bodyMedium.copy(color = colors.secondaryText)
                                 )
                             }
                         }
                     } else {
-                        items(albums) { (albumTitle, artwork, tracks) ->
+                        items(albums, key = { "art_alb_${it.id}_${it.title}" }) { album ->
                             Surface(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 20.dp, vertical = 6.dp)
                                     .clip(RoundedCornerShape(14.dp))
                                     .bouncyClick {
-                                        if (tracks.isNotEmpty()) {
-                                            onSongClick(tracks.first())
+                                        if (onAlbumClick != null) {
+                                            onAlbumClick(album)
+                                        } else if (album.tracks.isNotEmpty()) {
+                                            onSongClick(album.tracks.first())
                                         }
                                     },
                                 color = colors.elevatedSurface
@@ -539,8 +567,8 @@ fun ArtistProfileScreen(
                                             .clip(RoundedCornerShape(10.dp))
                                     ) {
                                         AsyncImage(
-                                            model = artwork,
-                                            contentDescription = albumTitle,
+                                            model = album.artworkUri,
+                                            contentDescription = album.title,
                                             contentScale = ContentScale.Crop,
                                             modifier = Modifier.fillMaxSize()
                                         )
@@ -548,7 +576,7 @@ fun ArtistProfileScreen(
                                     Spacer(modifier = Modifier.width(14.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = albumTitle,
+                                            text = album.title,
                                             style = MaterialTheme.typography.titleMedium.copy(
                                                 fontWeight = FontWeight.Bold,
                                                 color = colors.primaryText
@@ -557,11 +585,14 @@ fun ArtistProfileScreen(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
-                                            text = "${tracks.size} songs • Official Release",
+                                            text = if (album.tracks.isNotEmpty()) "${album.tracks.size} songs • Official Release" else "Official Release",
                                             style = MaterialTheme.typography.bodySmall.copy(color = colors.secondaryText)
                                         )
                                     }
-                                    IconButton(onClick = { if (tracks.isNotEmpty()) onPlayAll(tracks) }) {
+                                    IconButton(onClick = {
+                                        if (album.tracks.isNotEmpty()) onPlayAll(album.tracks)
+                                        else onAlbumClick?.invoke(album)
+                                    }) {
                                         Icon(
                                             imageVector = Icons.Default.PlayArrow,
                                             contentDescription = "Play Album",
@@ -574,8 +605,87 @@ fun ArtistProfileScreen(
                     }
                 }
 
+                "Playlists" -> {
+                    if (artistPlaylists.isEmpty()) {
+                        item {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(40.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (isLoadingCatalog) "Loading public playlists..." else "No curated playlists available yet.",
+                                    style = MaterialTheme.typography.bodyMedium.copy(color = colors.secondaryText)
+                                )
+                            }
+                        }
+                    } else {
+                        items(artistPlaylists, key = { "art_pl_${it.playlist.id}_${it.playlist.name}" }) { bundle ->
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp, vertical = 6.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .bouncyClick {
+                                        if (onPlaylistClick != null) {
+                                            onPlaylistClick(bundle)
+                                        } else if (bundle.tracks.isNotEmpty()) {
+                                            onPlayAll(bundle.tracks)
+                                        }
+                                    },
+                                color = colors.elevatedSurface
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(60.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(colors.surface)
+                                    ) {
+                                        AsyncImage(
+                                            model = bundle.playlist.coverUri,
+                                            contentDescription = bundle.playlist.name,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(14.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = bundle.playlist.name,
+                                            style = MaterialTheme.typography.titleMedium.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                color = colors.primaryText
+                                            ),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "${bundle.tracks.size} songs • ${bundle.playlist.description}",
+                                            style = MaterialTheme.typography.bodySmall.copy(color = colors.secondaryText),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    IconButton(onClick = { if (bundle.tracks.isNotEmpty()) onPlayAll(bundle.tracks) }) {
+                                        Icon(
+                                            imageVector = Icons.Default.PlayArrow,
+                                            contentDescription = "Play Playlist",
+                                            tint = Color(0xFF1ED760)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 "Discography" -> {
-                    items(artistSongs) { song ->
+                    items(artistSongs, key = { "art_all_${it.id}" }) { song ->
                         SongRowItem(
                             song = song,
                             isPlaying = false,
