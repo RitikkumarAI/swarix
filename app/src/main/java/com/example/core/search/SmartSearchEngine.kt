@@ -15,25 +15,35 @@ data class ScoredSearchResult(
  */
 object SmartSearchEngine {
 
+    private val REGEX_WHITESPACE = Regex("\\s+")
+
     /**
-     * Calculates the Levenshtein edit distance between two strings.
+     * Calculates the Levenshtein edit distance between two strings using O(min(m, n)) space.
      */
     fun levenshteinDistance(s1: String, s2: String): Int {
-        val dp = Array(s1.length + 1) { IntArray(s2.length + 1) }
-        for (i in 0..s1.length) dp[i][0] = i
-        for (j in 0..s2.length) dp[0][j] = j
+        if (s1 == s2) return 0
+        if (s1.isEmpty()) return s2.length
+        if (s2.isEmpty()) return s1.length
+
+        var prev = IntArray(s2.length + 1) { it }
+        var curr = IntArray(s2.length + 1)
 
         for (i in 1..s1.length) {
+            curr[0] = i
+            val c1 = s1[i - 1].lowercaseChar()
             for (j in 1..s2.length) {
-                val cost = if (s1[i - 1].lowercaseChar() == s2[j - 1].lowercaseChar()) 0 else 1
-                dp[i][j] = minOf(
-                    dp[i - 1][j] + 1,      // deletion
-                    dp[i][j - 1] + 1,      // insertion
-                    dp[i - 1][j - 1] + cost // substitution
+                val cost = if (c1 == s2[j - 1].lowercaseChar()) 0 else 1
+                curr[j] = minOf(
+                    curr[j - 1] + 1,
+                    prev[j] + 1,
+                    prev[j - 1] + cost
                 )
             }
+            val tmp = prev
+            prev = curr
+            curr = tmp
         }
-        return dp[s1.length][s2.length]
+        return prev[s2.length]
     }
 
     /**
@@ -42,9 +52,17 @@ object SmartSearchEngine {
     fun isFuzzyMatch(word1: String, word2: String, maxDistance: Int = 2): Boolean {
         if (word1.equals(word2, ignoreCase = true)) return true
         if (word1.contains(word2, ignoreCase = true) || word2.contains(word1, ignoreCase = true)) return true
+        // When matching a single token against a multi-word title/artist, check word tokens directly
+        if (word2.contains(' ')) {
+            val parts = word2.split(REGEX_WHITESPACE)
+            for (part in parts) {
+                if (part.isNotBlank() && isFuzzyMatch(word1, part, maxDistance)) return true
+            }
+            return false
+        }
         val lenDiff = kotlin.math.abs(word1.length - word2.length)
         if (lenDiff > maxDistance) return false
-        return levenshteinDistance(word1.lowercase(), word2.lowercase()) <= maxDistance
+        return levenshteinDistance(word1, word2) <= maxDistance
     }
 
     /**
@@ -53,14 +71,14 @@ object SmartSearchEngine {
     fun rankSongsForQuery(
         query: String,
         catalog: List<Song>,
-        limit: Int = 30
+        limit: Int = 100
     ): List<ScoredSearchResult> {
         val trimmed = query.trim()
         if (trimmed.isBlank()) return emptyList()
 
         val lowerQuery = trimmed.lowercase()
         val phoneticQuery = LyricsSearchEngine.normalizePhonetic(trimmed)
-        val queryTokens = lowerQuery.split(Regex("\\s+")).filter { it.isNotBlank() }
+        val queryTokens = lowerQuery.split(REGEX_WHITESPACE).filter { it.isNotBlank() }
 
         val scoredResults = mutableListOf<ScoredSearchResult>()
 

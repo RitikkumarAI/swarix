@@ -15,6 +15,9 @@ data class LyricMatchResult(
  */
 object LyricsSearchEngine {
 
+    private val REGEX_NON_ALNUM = Regex("[^a-z0-9\\s]")
+    private val REGEX_MULTI_SPACE = Regex("\\s+")
+
     // Devanagari to Roman transliteration mapping table
     private val DEVANAGARI_MAP = mapOf(
         'अ' to "a", 'आ' to "aa", 'इ' to "i", 'ई' to "ee", 'उ' to "u", 'ऊ' to "oo",
@@ -47,7 +50,7 @@ object LyricsSearchEngine {
 
         var normalized = transliterated.toString().lowercase()
         // Strip non-alphanumeric except spaces
-        normalized = normalized.replace(Regex("[^a-z0-9\\s]"), " ")
+        normalized = normalized.replace(REGEX_NON_ALNUM, " ")
 
         // Unify phonetic variants
         normalized = normalized
@@ -60,7 +63,7 @@ object LyricsSearchEngine {
             .replace("dh", "d")
             .replace("th", "t")
             .replace("ph", "f")
-            .replace(Regex("\\s+"), " ")
+            .replace(REGEX_MULTI_SPACE, " ")
             .trim()
 
         return normalized

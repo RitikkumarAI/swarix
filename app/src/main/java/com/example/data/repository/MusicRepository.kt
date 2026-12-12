@@ -345,9 +345,17 @@ class MusicRepository(
 
     suspend fun searchOnline(query: String): List<Song> {
         return withContext(Dispatchers.IO) {
-            val entities = com.example.data.remote.JioSaavnService.searchSongs(query, limit = 80).toMutableList()
-            if (entities.size < 15 && query.isNotBlank()) {
-                val extraHits = com.example.data.remote.JioSaavnService.searchSongs("$query songs", limit = 40)
+            val clean = query.trim()
+            if (clean.isBlank()) return@withContext emptyList()
+            val entities = com.example.data.remote.JioSaavnService.searchSongs(clean, limit = 100).toMutableList()
+            val lower = clean.lowercase()
+            if (entities.size < 25 && !lower.contains("song")) {
+                val expandedQuery = if (lower.contains("hindi") || lower.contains("bollywood")) {
+                    "$clean songs"
+                } else {
+                    "$clean bollywood hindi songs"
+                }
+                val extraHits = com.example.data.remote.JioSaavnService.searchSongs(expandedQuery, limit = 50)
                 entities.addAll(extraHits.filter { extra -> entities.none { it.id == extra.id } })
             }
             entities.map { it.toDomain() }

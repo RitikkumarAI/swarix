@@ -169,23 +169,21 @@ class LocalStorageCacheManager private constructor(private val context: Context)
     }
 
     /**
-     * Checks if a given song is cached locally and available for offline playback.
+     * Checks if a given song is cached locally and available for offline playback (lock-free in-memory lookup).
      */
     fun isSongCached(songId: String): Boolean {
         val record = _cachedRecords.value[songId] ?: return false
-        val file = File(record.localPath)
-        return file.exists() && file.length() > 0
+        return record.localPath.isNotBlank() && record.fileSizeBytes > 0L
     }
 
     /**
-     * Returns the local file Uri for a cached song if it exists.
-     * This is used by PlayerManager to play directly from disk.
+     * Returns the local file Uri for a cached song if tracked in the verified index.
+     * Avoids synchronous disk stat() calls on the Main thread inside toMediaItem().
      */
     fun getCachedFileUri(songId: String): Uri? {
         val record = _cachedRecords.value[songId] ?: return null
-        val file = File(record.localPath)
-        return if (file.exists() && file.length() > 0) {
-            Uri.fromFile(file)
+        return if (record.localPath.isNotBlank() && record.fileSizeBytes > 0L) {
+            Uri.fromFile(File(record.localPath))
         } else {
             null
         }

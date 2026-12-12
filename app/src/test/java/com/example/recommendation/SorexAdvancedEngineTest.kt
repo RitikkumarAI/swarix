@@ -218,4 +218,17 @@ class SorexAdvancedEngineTest {
         assertTrue(scored.isNotEmpty())
         assertEquals(tumHiHo.id, scored.first().song.id)
     }
+
+    @Test
+    fun scenario11_bollywoodSearchPreservesLargeCatalogWithout30ItemCap() {
+        val largeBollywoodCatalog = (1..65).map { idx ->
+            tumHiHo.copy(
+                id = "bolly_$idx",
+                title = "Bollywood Track $idx",
+                artist = "Arijit Singh"
+            )
+        }
+        val scored = SmartSearchEngine.rankSongsForQuery("Arijit Singh", largeBollywoodCatalog)
+        assertEquals(65, scored.size)
+    }
 }

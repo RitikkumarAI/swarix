@@ -409,9 +409,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     favoriteSongs = favs,
                     preferredMoods = moods
                 )
-            }.collect { mixes ->
-                _dailyMixes.value = mixes
-            }
+            }.flowOn(Dispatchers.Default)
+                .collect { mixes ->
+                    _dailyMixes.value = mixes
+                }
         }
 
         viewModelScope.launch {
@@ -453,9 +454,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        com.example.workers.ProactiveSyncWorker.schedule(application)
-        com.example.workers.RoomToFirestoreSyncWorker.schedule(application)
-        com.example.workers.PlaylistCleanupWorker.schedule(application)
+        viewModelScope.launch(Dispatchers.IO) {
+            com.example.workers.ProactiveSyncWorker.schedule(application)
+            com.example.workers.RoomToFirestoreSyncWorker.schedule(application)
+            com.example.workers.PlaylistCleanupWorker.schedule(application)
+        }
     }
 
     suspend fun getSongRadioRecommendations(
@@ -573,18 +576,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var onlineSearchJob: Job? = null
 
     fun search(query: String) {
-        if (query.isNotBlank()) {
-            viewModelScope.launch {
-                repository.insertSearchQuery(SearchQueryEntity(query))
-            }
-        }
         onlineSearchJob?.cancel()
         val trimmed = query.trim()
         if (trimmed.length >= 2) {
             onlineSearchJob = viewModelScope.launch {
                 _isSearchingOnline.value = true
-                delay(300)
+                delay(320)
                 try {
+                    repository.insertSearchQuery(SearchQueryEntity(trimmed))
                     val results = repository.searchOnline(trimmed)
                     _onlineSearchResults.value = results
                 } catch (e: Exception) {

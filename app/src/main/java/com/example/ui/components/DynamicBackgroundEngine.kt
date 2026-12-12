@@ -62,7 +62,7 @@ data class ArtworkPalette(
  * Engine that extracts dominant colors from album art bitmaps (remote URL, content:// or file://).
  */
 object ArtworkColorExtractor {
-    private val paletteCache = mutableMapOf<String, ArtworkPalette>()
+    private val paletteCache = java.util.concurrent.ConcurrentHashMap<String, ArtworkPalette>()
 
     suspend fun extractPalette(context: Context, artworkUri: String?, songKey: String): ArtworkPalette {
         if (artworkUri.isNullOrBlank()) {
@@ -71,8 +71,8 @@ object ArtworkColorExtractor {
 
         paletteCache[artworkUri]?.let { return it }
 
-        val bitmap = withContext(Dispatchers.IO) {
-            try {
+        val palette = withContext(Dispatchers.IO) {
+            val bitmap = try {
                 if (artworkUri.startsWith("content://") || artworkUri.startsWith("file://")) {
                     context.contentResolver.openInputStream(Uri.parse(artworkUri))?.use { stream ->
                         val options = BitmapFactory.Options().apply {
@@ -81,7 +81,7 @@ object ArtworkColorExtractor {
                         BitmapFactory.decodeStream(stream, null, options)
                     }
                 } else {
-                    val loader = ImageLoader(context)
+                    val loader = coil.Coil.imageLoader(context)
                     val request = ImageRequest.Builder(context)
                         .data(artworkUri)
                         .allowHardware(false) // Must allow software access to read pixels
@@ -95,14 +95,15 @@ object ArtworkColorExtractor {
             } catch (e: Exception) {
                 null
             }
+
+            if (bitmap != null) {
+                analyzeBitmapPixels(bitmap)
+            } else {
+                generateFallbackPalette(songKey)
+            }
         }
 
-        val palette = if (bitmap != null) {
-            analyzeBitmapPixels(bitmap)
-        } else {
-            generateFallbackPalette(songKey)
-        }
-
+        if (paletteCache.size > 100) paletteCache.clear()
         paletteCache[artworkUri] = palette
         return palette
     }

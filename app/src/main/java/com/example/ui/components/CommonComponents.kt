@@ -311,20 +311,6 @@ fun PlaybackSourceStatusIndicator(
     val colors = LocalSwarixColors.current
     var showInfoDialog by remember { mutableStateOf(false) }
 
-    // Expressive bouncy spring entry animation triggered on track or source change
-    val bounceScale = remember { Animatable(0.35f) }
-
-    LaunchedEffect(key1 = songId, key2 = isLocallyCached) {
-        bounceScale.snapTo(0.35f)
-        bounceScale.animateTo(
-            targetValue = 1f,
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioMediumBouncy,
-                stiffness = Spring.StiffnessLow
-            )
-        )
-    }
-
     val icon = if (isLocallyCached) Icons.Default.DownloadDone else Icons.Default.Wifi
     val label = if (isLocallyCached) "Cached" else "Streaming"
     val accentColor = if (isLocallyCached) colors.success else colors.primaryAccent
@@ -332,10 +318,6 @@ fun PlaybackSourceStatusIndicator(
 
     Box(
         modifier = modifier
-            .graphicsLayer {
-                scaleX = bounceScale.value
-                scaleY = bounceScale.value
-            }
             .clip(RoundedCornerShape(20.dp))
             .background(accentColor.copy(alpha = 0.14f))
             .clickable {

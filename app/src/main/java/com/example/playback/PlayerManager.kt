@@ -179,6 +179,7 @@ class PlayerManager private constructor(private val context: Context) {
     }
 
     private var playbackRetryCount = 0
+    private var consecutiveErrorCount = 0
     var cachedArtworkBitmap: Bitmap? = null
 
     fun toggleDsp(): Boolean {
@@ -280,6 +281,8 @@ class PlayerManager private constructor(private val context: Context) {
                 playbackHealthManager.onPlaybackStateChanged(playbackState)
                 if (playbackState == Player.STATE_READY) {
                     playbackRetryCount = 0
+                    consecutiveErrorCount = 0
+                    playbackHealthManager.onPlaybackReady()
                     _durationMs.value = exoPlayer.duration.coerceAtLeast(0L)
                     equalizerHelper.initSession(exoPlayer.audioSessionId)
                     bassHapticEngine.initSession(exoPlayer.audioSessionId)
@@ -316,7 +319,9 @@ class PlayerManager private constructor(private val context: Context) {
                     equalizerHelper.initSession(exoPlayer.audioSessionId)
                     bassHapticEngine.initSession(exoPlayer.audioSessionId)
                     bassHapticEngine.onPlaybackStateChanged(_isPlaying.value, nextSong)
-                    isFadingOut = false
+                    playbackRetryCount = 0
+        consecutiveErrorCount = 0
+        isFadingOut = false
 
                     // If crossfade is enabled, apply fade in; otherwise ensure full volume for true gapless audio
                     if (_crossfadeEnabled.value && _crossfadeSeconds.value > 0) {
@@ -361,14 +366,16 @@ class PlayerManager private constructor(private val context: Context) {
                         return
                     }
                 }
-                if (playbackRetryCount < 3) {
+                if (playbackRetryCount < 2) {
                     playbackRetryCount++
-                    Log.w("PlayerManager", "Transient playback error, retrying attempt $playbackRetryCount / 3...")
+                    Log.w("PlayerManager", "Transient playback error, retrying attempt $playbackRetryCount / 2...")
                     scope.launch {
-                        delay(600L)
+                        delay(800L)
                         try {
-                            exoPlayer.prepare()
-                            exoPlayer.play()
+                            if (_currentSong.value?.id == cur?.id) {
+                                exoPlayer.prepare()
+                                exoPlayer.play()
+                            }
                         } catch (e: Exception) {
                             Log.e("PlayerManager", "Auto-retry failed: ${e.message}")
                         }
@@ -376,9 +383,16 @@ class PlayerManager private constructor(private val context: Context) {
                     return
                 }
                 playbackRetryCount = 0
-                Log.w("PlayerManager", "Max playback retries reached for track, smoothly auto-advancing to next track")
-                playNext()
-                playbackHealthManager.onPlayerError(error)
+                consecutiveErrorCount++
+                playbackHealthManager.recordPlaybackError(error)
+                if (consecutiveErrorCount < 3 && _queue.value.size > 1) {
+                    Log.w("PlayerManager", "Max playback retries reached for track, smoothly auto-advancing ($consecutiveErrorCount/3)")
+                    playNext()
+                } else {
+                    Log.w("PlayerManager", "Consecutive playback failures ($consecutiveErrorCount); halting cleanly to avoid error storm.")
+                    _isPlaying.value = false
+                    exoPlayer.stop()
+                }
             }
         })
     }
@@ -577,6 +591,8 @@ class PlayerManager private constructor(private val context: Context) {
         recordSessionTrack(song)
         onPlaybackStartRecorded?.invoke(song, currentPlaybackSource)
 
+        playbackRetryCount = 0
+        consecutiveErrorCount = 0
         isFadingOut = false
 
         // Automatically cache recently played track in background for offline playback
@@ -1086,7 +1102,9 @@ class PlayerManager private constructor(private val context: Context) {
         if (!enabled || seconds <= 0) {
             crossfadeJob?.cancel()
             exoPlayer.volume = 1.0f
-            isFadingOut = false
+            playbackRetryCount = 0
+        consecutiveErrorCount = 0
+        isFadingOut = false
         }
     }
 

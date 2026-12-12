@@ -30,13 +30,17 @@ class PlaybackHealthManager(
     companion object {
         private const val TAG = "PlaybackHealthManager"
         private const val HEALTH_CHECK_INTERVAL_MS = 5000L
-        private const val MAX_STALLED_BUFFERING_MS = 10_000L
+        private const val MAX_STALLED_BUFFERING_MS = 12_000L
+        private const val MAX_AUTO_RECOVERIES_PER_TRACK = 2
+        private const val RECOVERY_COOLDOWN_MS = 6_000L
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var healthCheckJob: Job? = null
 
     private var bufferingStartTimeMs: Long = 0L
+    private var consecutiveRecoveries: Int = 0
+    private var lastRecoveryAtMs: Long = 0L
 
     private val _healthStatus = MutableStateFlow("Healthy (Connected)")
     val healthStatus: StateFlow<String> = _healthStatus.asStateFlow()
@@ -63,9 +67,22 @@ class PlaybackHealthManager(
         healthCheckJob = null
     }
 
+    fun recordPlaybackError(error: PlaybackException) {
+        val errorMessage = error.message ?: "Playback Error (${error.errorCode})"
+        Log.e(TAG, "Recorded playback exception: $errorMessage")
+        _lastError.value = errorMessage
+        _healthStatus.value = "Error: $errorMessage"
+    }
+
+    fun onPlaybackReady() {
+        consecutiveRecoveries = 0
+        bufferingStartTimeMs = 0L
+        _lastError.value = null
+    }
+
     fun onPlayerError(error: PlaybackException) {
         val errorMessage = error.message ?: "Unknown Playback Exception (${error.errorCode})"
-        Log.e(TAG, "Detected playback exception: $errorMessage. Initiating auto-recovery...", error)
+        Log.e(TAG, "Detected playback exception: $errorMessage", error)
         _lastError.value = errorMessage
         _healthStatus.value = "Error: $errorMessage"
         triggerAutoRecovery("Player Error Callback")
@@ -81,7 +98,7 @@ class PlaybackHealthManager(
                 _healthStatus.value = "Buffering stream..."
             }
             Player.STATE_READY -> {
-                bufferingStartTimeMs = 0L
+                onPlaybackReady()
                 _healthStatus.value = if (player.isPlaying) "Playing (Healthy)" else "Ready (Paused)"
             }
             Player.STATE_ENDED -> {
@@ -101,32 +118,37 @@ class PlaybackHealthManager(
 
     private fun checkPlayerHealth() {
         val player = playerProvider()
+        if (player.mediaItemCount == 0 || !player.playWhenReady) {
+            bufferingStartTimeMs = 0L
+            return
+        }
 
         // 1. Check for stalled buffering
         if (player.playbackState == Player.STATE_BUFFERING && bufferingStartTimeMs > 0L) {
             val durationInBuffering = System.currentTimeMillis() - bufferingStartTimeMs
-            if (durationInBuffering >= MAX_STALLED_BUFFERING_MS) {
+            if (durationInBuffering >= MAX_STALLED_BUFFERING_MS && consecutiveRecoveries < MAX_AUTO_RECOVERIES_PER_TRACK) {
                 Log.w(TAG, "Playback stalled in STATE_BUFFERING for ${durationInBuffering}ms. Executing auto-recovery...")
                 _healthStatus.value = "Stalled Buffering Recovery"
-                triggerAutoRecovery("Stalled Buffering (>10s)")
+                triggerAutoRecovery("Stalled Buffering (>12s)")
                 bufferingStartTimeMs = System.currentTimeMillis()
             }
-        }
-
-        // 2. Check for player error state
-        if (player.playerError != null) {
-            Log.w(TAG, "Player is in ERROR state: ${player.playerError?.message}. Executing auto-recovery...")
-            triggerAutoRecovery("Unresolved Error State")
         }
     }
 
     /**
-     * Executes auto-recovery logic by clearing errored timeline states, re-preparing player,
-     * and resuming playback if previously active.
+     * Executes bounded auto-recovery without triggering infinite prepare/play error loops.
      */
     fun triggerAutoRecovery(reason: String) {
         val player = playerProvider()
-        Log.i(TAG, "Triggering auto-recovery due to: $reason")
+        if (player.mediaItemCount == 0) return
+        val now = System.currentTimeMillis()
+        if (consecutiveRecoveries >= MAX_AUTO_RECOVERIES_PER_TRACK || (now - lastRecoveryAtMs) < RECOVERY_COOLDOWN_MS) {
+            Log.w(TAG, "Skipping auto-recovery ($reason): bounded cooldown/retry cap active.")
+            return
+        }
+        lastRecoveryAtMs = now
+        consecutiveRecoveries++
+        Log.i(TAG, "Triggering auto-recovery ($consecutiveRecoveries/$MAX_AUTO_RECOVERIES_PER_TRACK) due to: $reason")
         try {
             _recoveryCount.value += 1
             val currentPos = player.currentPosition.coerceAtLeast(0L)

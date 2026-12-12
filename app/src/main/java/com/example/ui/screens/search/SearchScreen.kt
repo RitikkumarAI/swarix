@@ -152,31 +152,42 @@ fun SearchScreen(
         )
     }
 
-    val filteredSongs by remember(searchQuery, selectedFilter, allSongs) {
-        derivedStateOf {
-            if (searchQuery.isBlank()) {
-                emptyList()
-            } else {
+    val filteredSongs by produceState(
+        initialValue = emptyList<Song>(),
+        searchQuery,
+        selectedFilter,
+        allSongs
+    ) {
+        val q = searchQuery.trim().lowercase()
+        value = if (q.isEmpty()) {
+            emptyList()
+        } else {
+            withContext(Dispatchers.Default) {
                 allSongs.filter { song ->
-                    val query = searchQuery.trim().lowercase()
                     when (selectedFilter) {
-                        "Songs" -> song.title.lowercase().contains(query)
-                        "Artists" -> song.artist.lowercase().contains(query)
-                        "Albums" -> song.album.lowercase().contains(query)
-                        else -> song.title.lowercase().contains(query) ||
-                                song.artist.lowercase().contains(query) ||
-                                song.album.lowercase().contains(query)
+                        "Songs" -> song.title.lowercase().contains(q)
+                        "Artists" -> song.artist.lowercase().contains(q)
+                        "Albums" -> song.album.lowercase().contains(q)
+                        else -> song.title.lowercase().contains(q) ||
+                                song.artist.lowercase().contains(q) ||
+                                song.album.lowercase().contains(q)
                     }
                 }
             }
         }
     }
 
-    val matchingArtists by remember(searchQuery, allSongs, onlineResults, popularArtists) {
-        derivedStateOf {
-            if (searchQuery.isBlank()) emptyList()
-            else {
-                val q = searchQuery.trim().lowercase()
+    val matchingArtists by produceState(
+        initialValue = emptyList<Artist>(),
+        searchQuery,
+        allSongs,
+        onlineResults
+    ) {
+        val q = searchQuery.trim().lowercase()
+        value = if (q.isEmpty()) {
+            emptyList()
+        } else {
+            withContext(Dispatchers.Default) {
                 val popularMatches = popularArtists.filter { it.name.lowercase().contains(q) || q.contains(it.name.lowercase()) }
                 val combined = (allSongs + onlineResults).distinctBy { it.id }
                 val dynamicMatches = combined.groupBy { it.artist }
@@ -231,19 +242,62 @@ fun SearchScreen(
         } else {
             withContext(Dispatchers.Default) {
                 val pool = (onlineResults + allSongs).distinctBy { it.id }
-                com.example.core.search.SmartSearchEngine.rankSongsForQuery(searchQuery, pool)
+                com.example.core.search.SmartSearchEngine.rankSongsForQuery(searchQuery, pool, limit = 100)
             }
         }
     }
 
-    val displaySongs = if (voiceSearchResult != null && selectedFilter == "All" && voiceSearchResult!!.matchedSongs.isNotEmpty()) {
-        voiceSearchResult!!.matchedSongs
-    } else if (rankedMatches.isNotEmpty()) {
-        rankedMatches.map { it.song }
-    } else if (onlineResults.isNotEmpty()) {
-        (onlineResults + filteredSongs).distinctBy { it.id }
-    } else {
+    val displaySongs by produceState(
+        initialValue = emptyList<Song>(),
+        voiceSearchResult,
+        selectedFilter,
+        rankedMatches,
+        onlineResults,
         filteredSongs
+    ) {
+        val voice = voiceSearchResult
+        value = if (voice != null && selectedFilter == "All" && voice.matchedSongs.isNotEmpty()) {
+            voice.matchedSongs
+        } else {
+            withContext(Dispatchers.Default) {
+                val baseList = if (rankedMatches.isNotEmpty()) {
+                    val ranked = rankedMatches.map { it.song }
+                    // Preserve EVERY JioSaavn online match (movies, classics, alternate spellings) after ranked top hits
+                    if (selectedFilter == "All" || selectedFilter == "Songs") {
+                        (ranked + onlineResults + filteredSongs).distinctBy { it.id }
+                    } else {
+                        val q = searchQuery.trim().lowercase()
+                        ranked.filter {
+                            when (selectedFilter) {
+                                "Artists" -> it.artist.lowercase().contains(q)
+                                "Albums" -> it.album.lowercase().contains(q)
+                                else -> true
+                            }
+                        }.ifEmpty { ranked }
+                    }
+                } else if (onlineResults.isNotEmpty()) {
+                    (onlineResults + filteredSongs).distinctBy { it.id }
+                } else {
+                    filteredSongs
+                }
+                baseList
+            }
+        }
+    }
+
+    val artistDiscography by produceState(
+        initialValue = emptyList<Song>(),
+        matchingArtists,
+        displaySongs
+    ) {
+        val topArtistName = matchingArtists.firstOrNull()?.name
+        value = if (topArtistName.isNullOrBlank()) {
+            emptyList()
+        } else {
+            withContext(Dispatchers.Default) {
+                displaySongs.filter { it.artist.contains(topArtistName, ignoreCase = true) }
+            }
+        }
     }
 
     LazyColumn(
@@ -774,7 +828,6 @@ fun SearchScreen(
             // Matching Artists Section with Circular Photos & Complete Discography Playlist Card
             if (matchingArtists.isNotEmpty()) {
                 val dominantArtist = matchingArtists.first()
-                val artistDiscography = displaySongs.filter { it.artist.contains(dominantArtist.name, ignoreCase = true) }
 
                 item {
                     Text(
@@ -1103,13 +1156,14 @@ fun SearchScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    items(moodCategories) { mood ->
+                    items(moodCategories, key = { "mood_${it.name}" }) { mood ->
                         Surface(
                             modifier = Modifier
                                 .size(width = 80.dp, height = 75.dp)
                                 .clip(RoundedCornerShape(14.dp))
                                 .clickable {
                                     searchQuery = mood.name
+                                    onSearch(mood.name)
                                 }
                                 .testTag("search_mood_${mood.name.lowercase()}"),
                             color = colors.elevatedSurface
@@ -1154,7 +1208,7 @@ fun SearchScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    items(popularArtists) { artist ->
+                    items(popularArtists, key = { "search_pop_artist_${it.name}" }) { artist ->
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier
@@ -1209,7 +1263,7 @@ fun SearchScreen(
                 )
             }
 
-            items(allSongs.take(5)) { song ->
+            items(allSongs.take(5), key = { "quick_pick_${it.id}" }) { song ->
                 SongRowItem(
                     song = song,
                     isPlaying = song.id == currentPlayingSong?.id && isPlaying,

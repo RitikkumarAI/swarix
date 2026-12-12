@@ -1,8 +1,8 @@
 {
-  "versionCode": 23,
-  "versionName": "3.2",
-  "releaseTitle": "SOREX / Swarix v3.2 – Ultra-Fast UI Engine, Zero-Lag Tab Switching & Instant Playback Controls",
-  "changelog": "1. Ultra-Fast UI Engine: Eliminated root 500ms playback ticker recomposition storms across Home, Search, Library, and Settings\n2. Instant Tab Switching: Added SaveableStateHolder tab state retention and moved Search/Recommendation scoring off the Main thread via Dispatchers.Default\n3. Instant Button & Screen Transitions: Upgraded clickable animations to crisp 55ms transitions with immediate ripple feedback and halved screen transition durations\n4. Zero-Latency Song Tap: Playback now starts immediately on tap while hybrid recommendations rank asynchronously in background\n5. Coil Shared Memory & Disk Cache + Recycler Keys: Shared 25% RAM + 150MB disk image cache, thumbnail downsampling, and stable Lazy list keys across Home, Search, and Library\n6. Includes all v3.1 features: Hybrid AI Recommendation Engine + Persistent DSP, EQ (Dolby Atmos & Concert Hall) & Audio Quality Lock",
-  "apkUrl": "https://github.com/RitikkumarAI/swarix/releases/download/v3.2/swarix.apk",
-  "releasePageUrl": "https://github.com/RitikkumarAI/swarix/releases/tag/v3.2"
+  "versionCode": 24,
+  "versionName": "3.3",
+  "releaseTitle": "SOREX / Swarix v3.3 – Zero-ANR Stability Fix & Full Multi-Mirror Bollywood Search",
+  "changelog": "1. Zero-ANR & Error Storm Fix: Eliminated infinite PlayerManager / PlaybackHealthManager error loops, removed synchronous Main-thread disk stat() calls, moved DailyMix & WorkManager init off UI thread, and precompiled search regexes\n2. Complete Bollywood & Global Search: Added multi-mirror JioSaavn + Album-detail + page-2 parallel search so Bollywood movies, classics, and 80+ tracks load without getting dropped\n3. Non-Blocking Search Typing: Debounced search query DB writes and moved search filtering, artist grouping, and discography lookup onto Dispatchers.Default\n4. Includes all v3.2 ultra-fast UI, SaveableStateHolder tab retention, shared Coil cache, and v3.1 Hybrid AI + Persistent DSP/EQ lock",
+  "apkUrl": "https://github.com/RitikkumarAI/swarix/releases/download/v3.3/swarix.apk",
+  "releasePageUrl": "https://github.com/RitikkumarAI/swarix/releases/tag/v3.3"
 }
