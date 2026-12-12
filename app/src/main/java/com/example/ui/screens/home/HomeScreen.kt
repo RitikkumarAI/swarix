@@ -488,7 +488,7 @@ fun HomeScreen(
                     }
                 }
             } else {
-                items(offlineSongs) { song ->
+                items(offlineSongs, key = { "home_offline_${it.id}" }) { song ->
                     SongRowItem(
                         song = song,
                         isPlaying = song.id == currentPlayingSong?.id && isPlaying,
@@ -512,7 +512,7 @@ fun HomeScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                items(newMusicList) { song ->
+                items(newMusicList, key = { "new_${it.id}" }) { song ->
                     Column(
                         modifier = Modifier
                             .width(148.dp)
@@ -586,7 +586,7 @@ fun HomeScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                items(jumpBackList) { song ->
+                items(jumpBackList, key = { "jump_${it.id}" }) { song ->
                     Column(
                         modifier = Modifier
                             .width(136.dp)
@@ -712,7 +712,7 @@ fun HomeScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                items(moodCards) { (title, subtitle, img) ->
+                items(moodCards, key = { it.first }) { (title, subtitle, img) ->
                     Surface(
                         modifier = Modifier
                             .width(140.dp)
@@ -790,7 +790,7 @@ fun HomeScreen(
         }
 
         val displayRecent = if (recentlyPlayed.isNotEmpty()) recentlyPlayed else allSongs.take(4)
-        items(displayRecent) { song ->
+        items(displayRecent, key = { "home_recent_${it.id}" }) { song ->
             SongRowItem(
                 song = song,
                 isPlaying = song.id == currentPlayingSong?.id && isPlaying,
@@ -810,7 +810,7 @@ fun HomeScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                items(popularArtists) { artist ->
+                items(popularArtists, key = { "home_artist_${it.name}" }) { artist ->
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
@@ -867,7 +867,7 @@ fun HomeScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                items(playlists) { playlist ->
+                items(playlists, key = { "home_pl_${it.id}" }) { playlist ->
                     Surface(
                         modifier = Modifier
                             .width(150.dp)

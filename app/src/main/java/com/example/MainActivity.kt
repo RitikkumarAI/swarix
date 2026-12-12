@@ -31,6 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -206,7 +207,6 @@ fun SwarixApp(mainViewModel: MainViewModel) {
     val activeSubScreen by mainViewModel.activeSubScreen.collectAsStateWithLifecycle()
     val currentSong by mainViewModel.currentSong.collectAsStateWithLifecycle()
     val isPlaying by mainViewModel.isPlaying.collectAsStateWithLifecycle()
-    val progressMs by mainViewModel.currentPositionMs.collectAsStateWithLifecycle()
     val durationMs by mainViewModel.durationMs.collectAsStateWithLifecycle()
     val queue by mainViewModel.queue.collectAsStateWithLifecycle()
     val queueIndex by mainViewModel.queueIndex.collectAsStateWithLifecycle()
@@ -219,7 +219,6 @@ fun SwarixApp(mainViewModel: MainViewModel) {
     val crossfadeSeconds by mainViewModel.crossfadeSeconds.collectAsStateWithLifecycle()
     val gaplessPlayback by mainViewModel.gaplessPlayback.collectAsStateWithLifecycle()
     val sleepTimerMinutesRemaining by mainViewModel.sleepTimerMinutesRemaining.collectAsStateWithLifecycle()
-    val sleepTimerSecondsRemaining by mainViewModel.sleepTimerSecondsRemaining.collectAsStateWithLifecycle()
     val isSleepTimerFading by mainViewModel.isSleepTimerFading.collectAsStateWithLifecycle()
     val sleepTimerFadeSeconds by mainViewModel.sleepTimerFadeSeconds.collectAsStateWithLifecycle()
 
@@ -317,7 +316,7 @@ fun SwarixApp(mainViewModel: MainViewModel) {
                             song = currentSong,
                             nextSong = if (queueIndex in 0 until queue.size - 1) queue[queueIndex + 1] else null,
                             isPlaying = isPlaying,
-                            progressMs = progressMs,
+                            progressMs = mainViewModel.currentPositionMs.collectAsStateWithLifecycle().value,
                             durationMs = durationMs,
                             onPlayPauseClick = { mainViewModel.togglePlayPause() },
                             onNextClick = { mainViewModel.playNext() },
@@ -340,8 +339,10 @@ fun SwarixApp(mainViewModel: MainViewModel) {
                 .padding(innerPadding)
         ) {
             // Main Tab Screens
-            when (currentTab) {
-                NavItem.HOME -> {
+            val saveableStateHolder = rememberSaveableStateHolder()
+            saveableStateHolder.SaveableStateProvider(currentTab) {
+                when (currentTab) {
+                    NavItem.HOME -> {
                     HomeScreen(
                         allSongs = allSongs,
                         recentlyPlayed = recentlyPlayed,
@@ -510,7 +511,7 @@ fun SwarixApp(mainViewModel: MainViewModel) {
                         crossfadeEnabled = crossfadeEnabled,
                         crossfadeSeconds = crossfadeSeconds,
                         sleepTimerMinutesRemaining = sleepTimerMinutesRemaining,
-                        sleepTimerSecondsRemaining = sleepTimerSecondsRemaining,
+                        sleepTimerSecondsRemaining = mainViewModel.sleepTimerSecondsRemaining.collectAsStateWithLifecycle().value,
                         isSleepTimerFading = isSleepTimerFading,
                         sleepTimerFadeSeconds = sleepTimerFadeSeconds,
                         language = language,
@@ -612,17 +613,18 @@ fun SwarixApp(mainViewModel: MainViewModel) {
                     )
                 }
             }
+            }
 
             // Sub Screens with Expressive Slide & Fade Transitions
             AnimatedVisibility(
                 visible = activeSubScreen == SubScreen.NOW_PLAYING,
-                enter = slideInVertically(initialOffsetY = { it }, animationSpec = tween(350)) + fadeIn(),
-                exit = slideOutVertically(targetOffsetY = { it }, animationSpec = tween(280)) + fadeOut()
+                enter = slideInVertically(initialOffsetY = { it }, animationSpec = tween(160)) + fadeIn(animationSpec = tween(130)),
+                exit = slideOutVertically(targetOffsetY = { it }, animationSpec = tween(120)) + fadeOut(animationSpec = tween(100))
             ) {
                 NowPlayingScreen(
                     song = currentSong,
                     isPlaying = isPlaying,
-                    progressMs = progressMs,
+                    progressMs = mainViewModel.currentPositionMs.collectAsStateWithLifecycle().value,
                     durationMs = durationMs,
                     isShuffle = isShuffle,
                     repeatMode = repeatMode,
@@ -637,7 +639,7 @@ fun SwarixApp(mainViewModel: MainViewModel) {
                     onOpenQueue = { mainViewModel.openSubScreen(SubScreen.QUEUE) },
                     onOpenLyrics = { mainViewModel.openSubScreen(SubScreen.LYRICS) },
                     onOpenEqualizer = { mainViewModel.openSubScreen(SubScreen.EQUALIZER) },
-                    sleepTimerSecondsRemaining = sleepTimerSecondsRemaining,
+                    sleepTimerSecondsRemaining = mainViewModel.sleepTimerSecondsRemaining.collectAsStateWithLifecycle().value,
                     isSleepTimerFading = isSleepTimerFading,
                     onSetSleepTimer = { mins, fadeSecs, isEnd ->
                         mainViewModel.setSleepTimer(mins, fadeSecs, isEnd)
@@ -715,8 +717,8 @@ fun SwarixApp(mainViewModel: MainViewModel) {
 
             AnimatedVisibility(
                 visible = activeSubScreen == SubScreen.QUEUE,
-                enter = slideInVertically(initialOffsetY = { it }, animationSpec = tween(350)) + fadeIn(),
-                exit = slideOutVertically(targetOffsetY = { it }, animationSpec = tween(280)) + fadeOut()
+                enter = slideInVertically(initialOffsetY = { it }, animationSpec = tween(160)) + fadeIn(animationSpec = tween(130)),
+                exit = slideOutVertically(targetOffsetY = { it }, animationSpec = tween(120)) + fadeOut(animationSpec = tween(100))
             ) {
                 PlayQueueScreen(
                     currentSong = currentSong,
@@ -744,12 +746,12 @@ fun SwarixApp(mainViewModel: MainViewModel) {
 
             AnimatedVisibility(
                 visible = activeSubScreen == SubScreen.LYRICS,
-                enter = slideInVertically(initialOffsetY = { it }, animationSpec = tween(350)) + fadeIn(),
-                exit = slideOutVertically(targetOffsetY = { it }, animationSpec = tween(280)) + fadeOut()
+                enter = slideInVertically(initialOffsetY = { it }, animationSpec = tween(160)) + fadeIn(animationSpec = tween(130)),
+                exit = slideOutVertically(targetOffsetY = { it }, animationSpec = tween(120)) + fadeOut(animationSpec = tween(100))
             ) {
                 LyricsScreen(
                     song = currentSong,
-                    progressMs = progressMs,
+                    progressMs = mainViewModel.currentPositionMs.collectAsStateWithLifecycle().value,
                     durationMs = durationMs,
                     onBackClick = { mainViewModel.closeSubScreen() },
                     onOpenQueue = { mainViewModel.openSubScreen(SubScreen.QUEUE) },
@@ -760,8 +762,8 @@ fun SwarixApp(mainViewModel: MainViewModel) {
 
             AnimatedVisibility(
                 visible = activeSubScreen == SubScreen.EQUALIZER,
-                enter = slideInVertically(initialOffsetY = { it }, animationSpec = tween(350)) + fadeIn(),
-                exit = slideOutVertically(targetOffsetY = { it }, animationSpec = tween(280)) + fadeOut()
+                enter = slideInVertically(initialOffsetY = { it }, animationSpec = tween(160)) + fadeIn(animationSpec = tween(130)),
+                exit = slideOutVertically(targetOffsetY = { it }, animationSpec = tween(120)) + fadeOut(animationSpec = tween(100))
             ) {
                 EqualizerScreen(
                     equalizerState = equalizerState,
@@ -779,8 +781,8 @@ fun SwarixApp(mainViewModel: MainViewModel) {
 
             AnimatedVisibility(
                 visible = activeSubScreen == SubScreen.DOWNLOADS,
-                enter = slideInVertically(initialOffsetY = { it }, animationSpec = tween(350)) + fadeIn(),
-                exit = slideOutVertically(targetOffsetY = { it }, animationSpec = tween(280)) + fadeOut()
+                enter = slideInVertically(initialOffsetY = { it }, animationSpec = tween(160)) + fadeIn(animationSpec = tween(130)),
+                exit = slideOutVertically(targetOffsetY = { it }, animationSpec = tween(120)) + fadeOut(animationSpec = tween(100))
             ) {
                 DownloadsScreen(
                     downloadedSongs = cachedSongs,
@@ -793,8 +795,8 @@ fun SwarixApp(mainViewModel: MainViewModel) {
 
             AnimatedVisibility(
                 visible = activeSubScreen == SubScreen.SYNC_SESSION,
-                enter = slideInVertically(initialOffsetY = { it }, animationSpec = tween(350)) + fadeIn(),
-                exit = slideOutVertically(targetOffsetY = { it }, animationSpec = tween(280)) + fadeOut()
+                enter = slideInVertically(initialOffsetY = { it }, animationSpec = tween(160)) + fadeIn(animationSpec = tween(130)),
+                exit = slideOutVertically(targetOffsetY = { it }, animationSpec = tween(120)) + fadeOut(animationSpec = tween(100))
             ) {
                 SyncSessionScreen(
                     currentSong = currentSyncSong,
@@ -807,8 +809,8 @@ fun SwarixApp(mainViewModel: MainViewModel) {
 
             AnimatedVisibility(
                 visible = activeSubScreen == SubScreen.PLAYLIST_DETAIL && selectedPlaylist != null,
-                enter = slideInVertically(initialOffsetY = { it }, animationSpec = tween(350)) + fadeIn(),
-                exit = slideOutVertically(targetOffsetY = { it }, animationSpec = tween(280)) + fadeOut()
+                enter = slideInVertically(initialOffsetY = { it }, animationSpec = tween(160)) + fadeIn(animationSpec = tween(130)),
+                exit = slideOutVertically(targetOffsetY = { it }, animationSpec = tween(120)) + fadeOut(animationSpec = tween(100))
             ) {
                 selectedPlaylist?.let { playlist ->
                     PlaylistDetailScreen(
@@ -851,8 +853,8 @@ fun SwarixApp(mainViewModel: MainViewModel) {
 
             AnimatedVisibility(
                 visible = activeSubScreen == SubScreen.STATS,
-                enter = slideInVertically(initialOffsetY = { it }, animationSpec = tween(350)) + fadeIn(),
-                exit = slideOutVertically(targetOffsetY = { it }, animationSpec = tween(280)) + fadeOut()
+                enter = slideInVertically(initialOffsetY = { it }, animationSpec = tween(160)) + fadeIn(animationSpec = tween(130)),
+                exit = slideOutVertically(targetOffsetY = { it }, animationSpec = tween(120)) + fadeOut(animationSpec = tween(100))
             ) {
                 ListeningStatsScreen(
                     stats = listeningStats,
@@ -870,8 +872,8 @@ fun SwarixApp(mainViewModel: MainViewModel) {
 
             AnimatedVisibility(
                 visible = activeSubScreen == SubScreen.MOOD_RADIO,
-                enter = slideInVertically(initialOffsetY = { it }, animationSpec = tween(350)) + fadeIn(),
-                exit = slideOutVertically(targetOffsetY = { it }, animationSpec = tween(280)) + fadeOut()
+                enter = slideInVertically(initialOffsetY = { it }, animationSpec = tween(160)) + fadeIn(animationSpec = tween(130)),
+                exit = slideOutVertically(targetOffsetY = { it }, animationSpec = tween(120)) + fadeOut(animationSpec = tween(100))
             ) {
                 val moodRadioVm: MoodRadioViewModel = viewModel()
                 androidx.compose.runtime.LaunchedEffect(requestedVoiceMood) {
@@ -910,8 +912,8 @@ fun SwarixApp(mainViewModel: MainViewModel) {
             
             AnimatedVisibility(
                 visible = activeSubScreen == SubScreen.CROSSFADE,
-                enter = slideInVertically(initialOffsetY = { it }, animationSpec = tween(350)) + fadeIn(),
-                exit = slideOutVertically(targetOffsetY = { it }, animationSpec = tween(280)) + fadeOut()
+                enter = slideInVertically(initialOffsetY = { it }, animationSpec = tween(160)) + fadeIn(animationSpec = tween(130)),
+                exit = slideOutVertically(targetOffsetY = { it }, animationSpec = tween(120)) + fadeOut(animationSpec = tween(100))
             ) {
                 CrossfadeSettingsScreen(
                     crossfadeEnabled = crossfadeEnabled,
@@ -927,8 +929,8 @@ fun SwarixApp(mainViewModel: MainViewModel) {
             
             AnimatedVisibility(
                 visible = activeSubScreen == SubScreen.ARTIST_PROFILE && selectedArtist != null,
-                enter = slideInVertically(initialOffsetY = { it }, animationSpec = tween(350)) + fadeIn(),
-                exit = slideOutVertically(targetOffsetY = { it }, animationSpec = tween(280)) + fadeOut()
+                enter = slideInVertically(initialOffsetY = { it }, animationSpec = tween(160)) + fadeIn(animationSpec = tween(130)),
+                exit = slideOutVertically(targetOffsetY = { it }, animationSpec = tween(120)) + fadeOut(animationSpec = tween(100))
             ) {
                 selectedArtist?.let { artist ->
                     val artistTracks = allSongs.filter { it.artist.contains(artist.first, ignoreCase = true) }
@@ -959,14 +961,14 @@ fun SwarixApp(mainViewModel: MainViewModel) {
 
             AnimatedVisibility(
                 visible = activeSubScreen == SubScreen.DIAGNOSTICS,
-                enter = slideInVertically(initialOffsetY = { it }, animationSpec = tween(350)) + fadeIn(),
-                exit = slideOutVertically(targetOffsetY = { it }, animationSpec = tween(280)) + fadeOut()
+                enter = slideInVertically(initialOffsetY = { it }, animationSpec = tween(160)) + fadeIn(animationSpec = tween(130)),
+                exit = slideOutVertically(targetOffsetY = { it }, animationSpec = tween(120)) + fadeOut(animationSpec = tween(100))
             ) {
                 com.example.ui.screens.settings.PlaybackDiagnosticsScreen(
                     healthStatus = mainViewModel.playbackHealthStatus.collectAsStateWithLifecycle().value,
                     recoveryCount = mainViewModel.playbackRecoveryCount.collectAsStateWithLifecycle().value,
                     currentSong = currentSong,
-                    currentPosMs = progressMs,
+                    currentPosMs = mainViewModel.currentPositionMs.collectAsStateWithLifecycle().value,
                     durationMs = durationMs,
                     isPlaying = isPlaying,
                     logs = mainViewModel.getDiagnosticLogs(),

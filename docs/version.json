@@ -1,8 +1,8 @@
 {
-  "versionCode": 22,
-  "versionName": "3.1",
-  "releaseTitle": "SOREX / Swarix v3.1 – Persistent DSP & Audio Quality Lock + Hybrid AI Recommendation Engine",
-  "changelog": "1. Persistent DSP, Equalizer & Soundstage Lock: Manual EQ bands, presets (Dolby Atmos Spatial, Concert Hall Live), Bass Boost, 3D Virtualizer, DSP toggle & Audio Quality settings now remain locked across next-song transitions and app restarts until you explicitly change them\n2. True Audio Quality Stream Selection: Data Saver (96 kbps), Standard (160 kbps), and 4K/8K Master (320 kbps) stream preferences persist across every track\n3. Hybrid AI Music Recommendation Engine: Content-Based + Cosine Audio Similarity + Implicit Matrix Factorization Collaborative Filtering + Markov Sequential Transitions\n4. Smart Anti-Repetition Engine: Cross-session Last-10/20/50 cooldown windows, artist/album cooldowns, queue deduplication & graceful relaxation — eliminates 4-5 song repetition loops\n5. Dynamic Smart Queue & All 6 Radio Modes: Autoplay, Song, Artist, Genre, Mood & Playlist Radio while preserving manual queue items\n6. Continuous User Taste Profile & Quality Monitoring: 13 weighted feedback signals, Dislike button on recommendations, Personalization toggle & Exploration Mix selector in Settings",
-  "apkUrl": "https://github.com/RitikkumarAI/swarix/releases/download/v3.1/swarix.apk",
-  "releasePageUrl": "https://github.com/RitikkumarAI/swarix/releases/tag/v3.1"
+  "versionCode": 23,
+  "versionName": "3.2",
+  "releaseTitle": "SOREX / Swarix v3.2 – Ultra-Fast UI Engine, Zero-Lag Tab Switching & Instant Playback Controls",
+  "changelog": "1. Ultra-Fast UI Engine: Eliminated root 500ms playback ticker recomposition storms across Home, Search, Library, and Settings\n2. Instant Tab Switching: Added SaveableStateHolder tab state retention and moved Search/Recommendation scoring off the Main thread via Dispatchers.Default\n3. Instant Button & Screen Transitions: Upgraded clickable animations to crisp 55ms transitions with immediate ripple feedback and halved screen transition durations\n4. Zero-Latency Song Tap: Playback now starts immediately on tap while hybrid recommendations rank asynchronously in background\n5. Coil Shared Memory & Disk Cache + Recycler Keys: Shared 25% RAM + 150MB disk image cache, thumbnail downsampling, and stable Lazy list keys across Home, Search, and Library\n6. Includes all v3.1 features: Hybrid AI Recommendation Engine + Persistent DSP, EQ (Dolby Atmos & Concert Hall) & Audio Quality Lock",
+  "apkUrl": "https://github.com/RitikkumarAI/swarix/releases/download/v3.2/swarix.apk",
+  "releasePageUrl": "https://github.com/RitikkumarAI/swarix/releases/tag/v3.2"
 }

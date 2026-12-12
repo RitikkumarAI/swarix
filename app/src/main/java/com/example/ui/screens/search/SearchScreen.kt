@@ -49,8 +49,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -195,25 +198,41 @@ fun SearchScreen(
         recentlyPlayed.take(8)
     }
 
-    val recommendedSongs = remember(allSongs, recentlyPlayed, userProfile, personalizationEnabled) {
-        if (allSongs.isNotEmpty()) {
-            SmartRecommendationEngine.getPersonalizedRecommendations(
-                pool = allSongs,
-                userProfile = userProfile,
-                sessionHistory = recentlyPlayed,
-                personalizationEnabled = personalizationEnabled,
-                limit = 8
-            )
+    val recommendedSongs by produceState(
+        initialValue = emptyList<Song>(),
+        allSongs,
+        recentlyPlayed,
+        userProfile,
+        personalizationEnabled
+    ) {
+        value = if (allSongs.isNotEmpty()) {
+            withContext(Dispatchers.Default) {
+                SmartRecommendationEngine.getPersonalizedRecommendations(
+                    pool = allSongs,
+                    userProfile = userProfile,
+                    sessionHistory = recentlyPlayed,
+                    personalizationEnabled = personalizationEnabled,
+                    limit = 8
+                )
+            }
         } else {
             emptyList()
         }
     }
 
-    val rankedMatches = remember(searchQuery, onlineResults, allSongs) {
-        if (searchQuery.isBlank()) emptyList()
-        else {
-            val pool = (onlineResults + allSongs).distinctBy { it.id }
-            com.example.core.search.SmartSearchEngine.rankSongsForQuery(searchQuery, pool)
+    val rankedMatches by produceState(
+        initialValue = emptyList<com.example.core.search.ScoredSearchResult>(),
+        searchQuery,
+        onlineResults,
+        allSongs
+    ) {
+        value = if (searchQuery.isBlank()) {
+            emptyList()
+        } else {
+            withContext(Dispatchers.Default) {
+                val pool = (onlineResults + allSongs).distinctBy { it.id }
+                com.example.core.search.SmartSearchEngine.rankSongsForQuery(searchQuery, pool)
+            }
         }
     }
 
@@ -328,7 +347,7 @@ fun SearchScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(recentSearches) { query ->
+                    items(recentSearches, key = { "q_$it" }) { query ->
                         Surface(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(20.dp))
@@ -385,7 +404,7 @@ fun SearchScreen(
                 }
             }
 
-            items(recentDisplaySongs) { song ->
+            items(recentDisplaySongs, key = { "recent_${it.id}" }) { song ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -484,7 +503,7 @@ fun SearchScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(recommendedSongs) { recSong ->
+                    items(recommendedSongs, key = { "rec_${it.id}" }) { recSong ->
                         Surface(
                             modifier = Modifier
                                 .width(136.dp)
@@ -768,7 +787,7 @@ fun SearchScreen(
                     )
                 }
 
-                items(matchingArtists.take(1)) { artist ->
+                items(matchingArtists.take(1), key = { "artist_${it.name}" }) { artist ->
                     val verifiedArt = artist.artworkUri.ifBlank {
                         popularArtists.find { it.name.equals(artist.name, ignoreCase = true) }?.artworkUri.orEmpty()
                     }
@@ -983,7 +1002,7 @@ fun SearchScreen(
                     }
                 }
             } else {
-                items(displaySongs) { song ->
+                items(displaySongs, key = { "search_${it.id}" }) { song ->
                     SongRowItem(
                         song = song,
                         isPlaying = song.id == currentPlayingSong?.id && isPlaying,
@@ -1029,7 +1048,7 @@ fun SearchScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(trendingPicks) { (title, img) ->
+                    items(trendingPicks, key = { it.first }) { (title, img) ->
                         Surface(
                             modifier = Modifier
                                 .width(120.dp)

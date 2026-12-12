@@ -51,6 +51,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -677,37 +678,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        // Single Song / Search Result / Home Quick Play:
-        // Build an instant hybrid smart queue around the selected song instead of looping static allSongs!
-        val pool = (allSongs.value + _onlineSearchResults.value).distinctBy { it.id }
+        // Start playback immediately with the selected song + upcoming manual tracks (0ms click latency)
+        val poolSnapshot = (allSongs.value + _onlineSearchResults.value).distinctBy { it.id }
         val sessionHist = playerManager.getSessionHistory()
-        val activeProfile = if (personalizationEnabled.value) _userTasteProfile.value else null
+        val isPersonalized = personalizationEnabled.value
+        val activeProfile = if (isPersonalized) _userTasteProfile.value else null
 
-        val fastRecommended = SmartRecommendationEngine.getRankedRecommendations(
-            baseSong = song,
-            pool = pool,
-            filter = RecommendationFilter.ALL,
-            limit = 8,
-            userProfile = activeProfile,
-            sessionHistory = sessionHist,
-            upcomingQueueIds = upcomingManual.map { it.id }.toSet(),
-            personalizationEnabled = personalizationEnabled.value
-        )
+        val immediateQueue = (listOf(song) + upcomingManual).distinctBy { it.id }
+        playerManager.playSong(song, immediateQueue)
 
-        val initialDynamicQueue = SmartQueueService.buildDynamicSeedQueue(
-            seedSong = song,
-            recommendedUpNext = fastRecommended,
-            existingUpcomingManualTracks = upcomingManual,
-            maxAutoTracks = 8
-        )
-
-        // Start playback immediately without blocking on online network calls
-        playerManager.playSong(song, initialDynamicQueue)
-
-        // Asynchronously refresh Up-Next recommendations with collaborative + sequential + online discovery
+        // Compute hybrid initial recommendations off the Main thread, then enrich online
         contextUpdateJob?.cancel()
         contextUpdateJob = viewModelScope.launch {
             try {
+                val fastRecommended = withContext(Dispatchers.Default) {
+                    SmartRecommendationEngine.getRankedRecommendations(
+                        baseSong = song,
+                        pool = poolSnapshot,
+                        filter = RecommendationFilter.ALL,
+                        limit = 8,
+                        userProfile = activeProfile,
+                        sessionHistory = sessionHist,
+                        upcomingQueueIds = upcomingManual.map { it.id }.toSet(),
+                        personalizationEnabled = isPersonalized
+                    )
+                }
+                if (fastRecommended.isNotEmpty() && playerManager.currentSong.value?.id == song.id) {
+                    playerManager.updateAutoRecommendedTail(song.id, fastRecommended)
+                }
+
                 val freshBatch = AutoplayService.generateNextAutoplayBatch(
                     lastSong = song,
                     localCatalog = allSongs.value,

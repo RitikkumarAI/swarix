@@ -445,7 +445,7 @@ fun LibraryScreen(
                 }
 
                 // Custom Playlists List (Spotify Image 3 Style)
-                items(playlists) { playlist ->
+                items(playlists, key = { "lib_pl_${it.id}" }) { playlist ->
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -565,7 +565,7 @@ fun LibraryScreen(
                 }
 
                 // Followed Artists in Main Library (Image 3)
-                items(artists.take(6)) { artist ->
+                items(artists.take(6), key = { "lib_top_artist_${it.name}" }) { artist ->
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -628,7 +628,7 @@ fun LibraryScreen(
                     )
                 }
 
-                items(smartFolders) { (folderName, songsInFolder, artwork) ->
+                items(smartFolders, key = { it.first }) { (folderName, songsInFolder, artwork) ->
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -733,7 +733,7 @@ fun LibraryScreen(
                     }
                 }
 
-                items(displayedSongs) { song ->
+                items(displayedSongs, key = { "lib_song_${it.id}" }) { song ->
                     SongRowItem(
                         song = song,
                         isPlaying = song.id == currentPlayingSong?.id && isPlaying,
@@ -749,7 +749,7 @@ fun LibraryScreen(
             }
 
             "Artists" -> {
-                items(artists) { artist ->
+                items(artists, key = { "lib_artist_${it.name}" }) { artist ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -794,7 +794,7 @@ fun LibraryScreen(
             }
 
             "Albums" -> {
-                items(albums) { (albumName, artistName, art) ->
+                items(albums, key = { "lib_album_${it.first}_${it.second}" }) { (albumName, artistName, art) ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -921,7 +921,7 @@ fun LibraryScreen(
                         }
                     }
                 } else {
-                    items(deviceStorageSongs) { song ->
+                    items(deviceStorageSongs, key = { "lib_dev_${it.id}" }) { song ->
                         SongRowItem(
                             song = song,
                             isPlaying = song.id == currentPlayingSong?.id && isPlaying,
@@ -1037,7 +1037,7 @@ fun LibraryScreen(
                         }
                     }
                 } else {
-                    items(offlineSongs) { song ->
+                    items(offlineSongs, key = { "lib_off_${it.id}" }) { song ->
                         SongRowItem(
                             song = song,
                             isPlaying = song.id == currentPlayingSong?.id && isPlaying,

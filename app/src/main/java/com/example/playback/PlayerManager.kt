@@ -425,7 +425,7 @@ class PlayerManager private constructor(private val context: Context) {
         if (song.artworkUri.isBlank()) return
         scope.launch(Dispatchers.IO) {
             try {
-                val loader = ImageLoader(context)
+                val loader = coil.Coil.imageLoader(context)
                 val request = ImageRequest.Builder(context)
                     .data(song.artworkUri)
                     .size(512, 512)

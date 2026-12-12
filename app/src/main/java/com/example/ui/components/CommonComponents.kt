@@ -726,8 +726,15 @@ fun SongRowItem(
             contentAlignment = Alignment.Center
         ) {
             if (song.artworkUri.isNotEmpty()) {
+                val context = androidx.compose.ui.platform.LocalContext.current
+                val imageRequest = remember(song.artworkUri) {
+                    coil.request.ImageRequest.Builder(context)
+                        .data(song.artworkUri)
+                        .size(144)
+                        .build()
+                }
                 AsyncImage(
-                    model = song.artworkUri,
+                    model = imageRequest,
                     contentDescription = song.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
@@ -972,17 +979,15 @@ fun RotaryKnob(
  * Expressive bouncy spring press interaction modifier
  */
 fun Modifier.bouncyClick(
-    scaleDown: Float = 0.94f,
+    scaleDown: Float = 0.965f,
     onClick: () -> Unit
 ): Modifier = composed {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
+    val effectiveScaleDown = scaleDown.coerceAtLeast(0.95f)
     val scale by animateFloatAsState(
-        targetValue = if (isPressed) scaleDown else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessLow
-        ),
+        targetValue = if (isPressed) effectiveScaleDown else 1f,
+        animationSpec = tween(durationMillis = 55, easing = FastOutSlowInEasing),
         label = "bouncy_scale"
     )
 
@@ -993,7 +998,7 @@ fun Modifier.bouncyClick(
         }
         .clickable(
             interactionSource = interactionSource,
-            indication = null,
+            indication = androidx.compose.material3.ripple(),
             onClick = onClick
         )
 }
@@ -1149,7 +1154,7 @@ fun ArtistSpotlightSection(
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            items(artists) { artist ->
+            items(artists, key = { it.name }) { artist ->
                 Surface(
                     modifier = Modifier
                         .width(160.dp)
