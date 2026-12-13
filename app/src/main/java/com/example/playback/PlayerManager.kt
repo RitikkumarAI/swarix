@@ -315,8 +315,14 @@ class PlayerManager private constructor(private val context: Context) {
              */
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 playbackRetryCount = 0
-                val newIndex = exoPlayer.currentMediaItemIndex
+                val rawIndex = exoPlayer.currentMediaItemIndex
                 val q = _queue.value
+                val mediaId = mediaItem?.mediaId
+                val newIndex = if (!mediaId.isNullOrBlank()) {
+                    q.indexOfFirst { it.id == mediaId }.takeIf { it >= 0 } ?: rawIndex
+                } else {
+                    rawIndex
+                }
                 if (newIndex in q.indices) {
                     val previousSong = _currentSong.value
                     if (previousSong != null && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
@@ -614,11 +620,13 @@ class PlayerManager private constructor(private val context: Context) {
         }
 
         exoPlayer.prepare()
+        crossfadeJob?.cancel()
         if (_crossfadeEnabled.value && _crossfadeSeconds.value > 0) {
             startFadeIn(_crossfadeSeconds.value.coerceAtMost(3))
         } else {
             exoPlayer.volume = 1.0f
         }
+        audioFocusManager.requestAudioFocus()
         startPlaybackService()
         fetchAndAttachArtworkBitmap(song)
         Log.d("PlayerManager", "Playing song: ${song.title}, uri: ${song.contentUri}")
@@ -638,6 +646,7 @@ class PlayerManager private constructor(private val context: Context) {
         if (exoPlayer.isPlaying) {
             exoPlayer.pause()
         } else {
+            audioFocusManager.requestAudioFocus()
             startPlaybackService()
             exoPlayer.volume = 1.0f
             if (exoPlayer.playbackState == Player.STATE_ENDED) {
@@ -809,7 +818,9 @@ class PlayerManager private constructor(private val context: Context) {
     fun toggleShuffle() {
         val newShuffle = !_isShuffle.value
         _isShuffle.value = newShuffle
-        exoPlayer.shuffleModeEnabled = newShuffle
+        // Always keep ExoPlayer's internal shuffleModeEnabled = false so PlayerManager's
+        // smart shuffle index and UI currentSong stay 100% synchronized.
+        exoPlayer.shuffleModeEnabled = false
     }
 
     fun cycleRepeatMode() {
@@ -923,6 +934,7 @@ class PlayerManager private constructor(private val context: Context) {
 
     fun stopAndClear() {
         try {
+            audioFocusManager.abandonAudioFocus()
             exoPlayer.pause()
             exoPlayer.stop()
             exoPlayer.clearMediaItems()

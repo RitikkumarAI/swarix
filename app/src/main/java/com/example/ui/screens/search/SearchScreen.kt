@@ -73,6 +73,7 @@ import com.example.core.model.Song
 import com.example.core.recommendation.UserTasteProfile
 import com.example.core.voice.VoiceSearchEngine
 import com.example.core.voice.VoiceSearchResult
+import com.example.ui.components.ArtistAvatarCircle
 import com.example.ui.components.SongRowItem
 import com.example.ui.components.VoiceSearchDialog
 import com.example.ui.components.bouncyClick
@@ -1473,80 +1474,5 @@ fun SearchScreen(
                 }
             }
         )
-    }
-}
-
-/**
- * Displays a verified real portrait of a singer, dynamically fetching from JioSaavn/Deezer
- * on demand if not yet cached, and rendering a clean Gold/Obsidian monogram while loading.
- */
-@Composable
-fun ArtistAvatarCircle(
-    artistName: String,
-    initialArtwork: String,
-    size: androidx.compose.ui.unit.Dp,
-    borderColor: Color
-) {
-    val colors = LocalSwarixColors.current
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val cleanInitial = remember(artistName, initialArtwork) {
-        if (initialArtwork.isNotBlank() && !initialArtwork.contains("unsplash") && !initialArtwork.contains("wikimedia")) {
-            initialArtwork
-        } else {
-            com.example.data.remote.JioSaavnService.getCachedArtistPortrait(artistName)
-        }
-    }
-    val portraitUrl by produceState(initialValue = cleanInitial, artistName, cleanInitial) {
-        if (cleanInitial.isBlank()) {
-            val resolved = withContext(Dispatchers.IO) {
-                com.example.data.remote.JioSaavnService.resolveArtistPortrait(artistName)
-            }
-            if (resolved.isNotBlank()) {
-                value = resolved
-            }
-        }
-    }
-    val initials = remember(artistName) {
-        val parts = artistName.trim().split(" ").filter { it.isNotBlank() }
-        when {
-            parts.size >= 2 -> "${parts[0].first()}${parts[1].first()}".uppercase()
-            parts.isNotEmpty() -> parts[0].take(2).uppercase()
-            else -> "S"
-        }
-    }
-
-    Box(
-        modifier = Modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(
-                Brush.radialGradient(
-                    listOf(Color(0xFF283040), Color(0xFF141820))
-                )
-            )
-            .border(1.5.dp, borderColor, CircleShape),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = initials,
-            style = MaterialTheme.typography.titleMedium.copy(
-                color = colors.primaryAccent,
-                fontWeight = FontWeight.Bold
-            )
-        )
-        if (portraitUrl.isNotBlank()) {
-            AsyncImage(
-                model = remember(portraitUrl) {
-                    coil.request.ImageRequest.Builder(context)
-                        .data(portraitUrl)
-                        .size(168, 168)
-                        .crossfade(false)
-                        .build()
-                },
-                contentDescription = artistName,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-        }
     }
 }

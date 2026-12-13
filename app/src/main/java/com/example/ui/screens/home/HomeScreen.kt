@@ -848,7 +848,7 @@ fun HomeScreen(
                             }
                             .testTag("artist_${artist.name.lowercase()}")
                     ) {
-                        com.example.ui.screens.search.ArtistAvatarCircle(
+                        com.example.ui.components.ArtistAvatarCircle(
                             artistName = artist.name,
                             initialArtwork = artist.artworkUri,
                             size = 78.dp,

@@ -59,6 +59,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -1189,19 +1190,12 @@ fun ArtistSpotlightSection(
                         modifier = Modifier.padding(12.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(100.dp)
-                                .clip(CircleShape)
-                                .background(colors.elevatedSurface)
-                        ) {
-                            AsyncImage(
-                                model = artist.artworkUri,
-                                contentDescription = artist.name,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
+                        ArtistAvatarCircle(
+                            artistName = artist.name,
+                            initialArtwork = artist.artworkUri,
+                            size = 100.dp,
+                            borderColor = colors.primaryAccent.copy(alpha = 0.45f)
+                        )
                         Spacer(modifier = Modifier.height(12.dp))
                         Text(
                             text = artist.name,
@@ -1247,6 +1241,88 @@ fun CacheStatusBadge(
             ),
             modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
         )
+    }
+}
+
+/**
+ * Displays a crisp high-definition singer face portrait, dynamically resolving from Deezer XL /
+ * JioSaavn 500x500 artist APIs on demand while showing a clean Obsidian-Gold monogram fallback.
+ */
+@Composable
+fun ArtistAvatarCircle(
+    artistName: String,
+    initialArtwork: String,
+    size: androidx.compose.ui.unit.Dp,
+    borderColor: Color
+) {
+    val colors = LocalSwarixColors.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val cleanInitial = remember(artistName, initialArtwork) {
+        val cached = com.example.data.remote.JioSaavnService.getCachedArtistPortrait(artistName)
+        if (cached.isNotBlank()) {
+            cached
+        } else if (initialArtwork.isNotBlank() && !initialArtwork.contains("unsplash") && !initialArtwork.contains("wikimedia")) {
+            initialArtwork
+        } else {
+            ""
+        }
+    }
+    val portraitUrl by produceState(initialValue = cleanInitial, artistName, cleanInitial) {
+        val isLowResOrBlank = cleanInitial.isBlank() ||
+            cleanInitial.contains("150x150") ||
+            cleanInitial.contains("50x50")
+        if (isLowResOrBlank) {
+            val resolved = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.example.data.remote.JioSaavnService.resolveArtistPortrait(artistName)
+            }
+            if (resolved.isNotBlank()) {
+                value = resolved
+            }
+        }
+    }
+    val initials = remember(artistName) {
+        val parts = artistName.trim().split(" ").filter { it.isNotBlank() }
+        when {
+            parts.size >= 2 -> "${parts[0].first()}${parts[1].first()}".uppercase()
+            parts.isNotEmpty() -> parts[0].take(2).uppercase()
+            else -> "S"
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(
+                Brush.radialGradient(
+                    listOf(Color(0xFF283040), Color(0xFF141820))
+                )
+            )
+            .border(1.5.dp, borderColor, CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = initials,
+            style = MaterialTheme.typography.titleMedium.copy(
+                color = colors.primaryAccent,
+                fontWeight = FontWeight.Bold
+            )
+        )
+        if (portraitUrl.isNotBlank()) {
+            AsyncImage(
+                model = remember(portraitUrl) {
+                    coil.request.ImageRequest.Builder(context)
+                        .data(portraitUrl)
+                        .size(512, 512)
+                        .scale(coil.size.Scale.FILL)
+                        .crossfade(false)
+                        .build()
+                },
+                contentDescription = artistName,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
     }
 }
 

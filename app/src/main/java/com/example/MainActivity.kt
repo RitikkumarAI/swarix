@@ -97,11 +97,8 @@ class MainActivity : ComponentActivity() {
                 requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 101)
             }
         }
-        try {
-            startService(Intent(this, com.example.playback.service.MusicPlaybackService::class.java))
-        } catch (e: Exception) {
-            Log.w("MainActivity", "Failed to start MusicPlaybackService in onCreate", e)
-        }
+        // Note: MusicPlaybackService starts lazily on actual playback via PlayerManager.startPlaybackService()
+        // so MainActivity startup never blocks the Main Looper or triggers FGS timing ANRs.
         
         // Request 120Hz refresh rate safely
         try {

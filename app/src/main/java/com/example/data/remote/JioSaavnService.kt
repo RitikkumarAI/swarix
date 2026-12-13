@@ -82,7 +82,20 @@ object JioSaavnService {
     }
 
     fun getCachedArtistPortrait(artistName: String): String {
-        return artistPortraitCache[artistName.trim().lowercase()].orEmpty()
+        val raw = artistPortraitCache[artistName.trim().lowercase()].orEmpty()
+        return upgradePortraitResolution(raw)
+    }
+
+    private fun upgradePortraitResolution(url: String): String {
+        if (url.isBlank()) return ""
+        return url.trim()
+            .replace("http://", "https://")
+            .replace("-150x150", "-500x500")
+            .replace("_150x150", "_500x500")
+            .replace("150x150", "500x500")
+            .replace("50x50", "500x500")
+            .replace("/250x250-", "/1000x1000-")
+            .replace("/500x500-", "/1000x1000-")
     }
 
     fun decryptMediaUrl(encryptedUrl: String, preferredBitrate: String = "320"): String {
@@ -652,15 +665,23 @@ object JioSaavnService {
             fetchPrimaryResults(cleanTitle, itunesSong.artist, 10, 1))
             .distinctBy { it.id }
 
+        val normItunesTitle = cleanTitle.lowercase()
+            .replace(Regex("[^a-z0-9]"), "")
         val match = candidates.firstOrNull { cand ->
             val ct = cand.title.lowercase()
-            val itT = cleanTitle.lowercase()
+            val normCand = ct.substringBefore("(from")
+                .substringBefore("[from")
+                .substringBefore(" - from")
+                .replace(Regex("[^a-z0-9]"), "")
             val fullLengthOk = cand.durationMs <= 0L || cand.durationMs >= 60_000L
-            fullLengthOk && !ct.contains("instrumental") && !ct.contains("karaoke") &&
-                (ct == itT || ct.startsWith(itT) || ct.contains(itT) || itT.contains(ct))
-        } ?: candidates.firstOrNull {
-            (it.durationMs <= 0L || it.durationMs >= 60_000L) &&
-                !it.title.contains("instrumental", ignoreCase = true)
+            val junkVersion = ct.contains("instrumental") || ct.contains("karaoke") ||
+                ct.contains("mashup") || ct.contains("8d") || ct.contains("ringtone")
+            val artistOk = itunesSong.artist.isBlank() ||
+                cand.artist.contains(itunesSong.artist.split(" ").firstOrNull().orEmpty(), ignoreCase = true) ||
+                normCand == normItunesTitle
+            fullLengthOk && !junkVersion && artistOk &&
+                (normCand == normItunesTitle ||
+                    (normItunesTitle.length >= 4 && normCand.startsWith(normItunesTitle) && normCand.length <= normItunesTitle.length + 12))
         }
 
         return if (match != null && match.contentUri.isNotBlank() && !match.contentUri.contains("audio-ssl.itunes.apple.com")) {
@@ -693,7 +714,7 @@ object JioSaavnService {
                     val name = cleanHtml(obj.optString("name", ""))
                     if (name.equals(artistName, ignoreCase = true)) {
                         val id = obj.optString("id", "")
-                        val img = obj.optString("image", "").replace("150x150", "500x500")
+                        val img = upgradePortraitResolution(obj.optString("image", ""))
                         if (id.isNotBlank()) return id to img
                     }
                 }
@@ -1025,25 +1046,26 @@ object JioSaavnService {
             artistPortraitCache[key]?.let { if (it.isNotBlank()) return@withContext it }
 
             var resolved = ""
-            // 1. JioSaavn Artist API
-            val jio = findBestJioSaavnArtist(clean)?.second.orEmpty()
-            if (jio.isNotBlank() && !jio.contains("artist-default") && !jio.contains("default-artist")) {
-                resolved = jio.replace("http://", "https://")
-            }
+            // 1. Prefer Deezer XL/Big Artist Portraits (1000x1000 / 500x500 clean studio face photos)
+            resolved = fetchDeezerArtistPortrait(clean)
 
-            // 2. Deezer Artist Portrait API (crisp real singer faces, zero 403/auth)
+            // 2. JioSaavn Artist API (500x500)
             if (resolved.isBlank()) {
-                resolved = fetchDeezerArtistPortrait(clean)
+                val jio = findBestJioSaavnArtist(clean)?.second.orEmpty()
+                if (jio.isNotBlank() && !jio.contains("artist-default") && !jio.contains("default-artist")) {
+                    resolved = upgradePortraitResolution(jio)
+                }
             }
 
             // 3. Fallback to singer's primary JioSaavn top track artwork
             if (resolved.isBlank()) {
                 val track = fetchPrimaryResults(clean, clean, 5, 1)
                     .firstOrNull { it.artist.contains(clean, ignoreCase = true) && it.artworkUri.isNotBlank() }
-                if (track != null) resolved = track.artworkUri
+                if (track != null) resolved = upgradePortraitResolution(track.artworkUri)
             }
 
             if (resolved.isNotBlank()) {
+                resolved = upgradePortraitResolution(resolved)
                 artistPortraitCache[key] = resolved
                 portraitPrefs?.edit()?.putString(key, resolved)?.apply()
             }
@@ -1067,9 +1089,11 @@ object JioSaavnService {
                 val data = json.optJSONArray("data") ?: return ""
                 for (i in 0 until data.length()) {
                     val obj = data.optJSONObject(i) ?: continue
-                    val pic = obj.optString("picture_big", "").ifBlank { obj.optString("picture_medium", "") }
+                    val pic = obj.optString("picture_xl", "")
+                        .ifBlank { obj.optString("picture_big", "") }
+                        .ifBlank { obj.optString("picture_medium", "") }
                     if (pic.isNotBlank() && !pic.contains("artist//") && !pic.contains("/images/artist/000")) {
-                        return pic.replace("http://", "https://")
+                        return upgradePortraitResolution(pic)
                     }
                 }
                 ""

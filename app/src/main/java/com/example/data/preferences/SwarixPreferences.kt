@@ -46,7 +46,7 @@ class SwarixPreferences(private val context: Context) {
         val KEY_BAND_LEVELS_CSV = stringPreferencesKey("eq_band_levels_csv")
         val KEY_AUTO_GENRE_EQ = booleanPreferencesKey("eq_auto_genre_enabled")
         val KEY_SOUNDSTAGE_MODE = stringPreferencesKey("soundstage_mode")
-        val KEY_DSP_HEADROOM_MIGRATED_V36 = booleanPreferencesKey("dsp_headroom_migrated_v36")
+        val KEY_DSP_HEADROOM_MIGRATED_V37 = booleanPreferencesKey("dsp_headroom_migrated_v37")
     }
 
     val userName: Flow<String> = context.dataStore.data.map { prefs ->
@@ -320,7 +320,7 @@ class SwarixPreferences(private val context: Context) {
      */
     suspend fun migrateHeadroomForStabilityIfNeeded() {
         context.dataStore.edit { prefs ->
-            if (prefs[KEY_DSP_HEADROOM_MIGRATED_V36] != true) {
+            if (prefs[KEY_DSP_HEADROOM_MIGRATED_V37] != true) {
                 prefs[KEY_AUDIO_NORMALIZATION] = false
                 prefs[KEY_AUTO_GENRE_EQ] = false
                 prefs[KEY_EQUALIZER_ENABLED] = false
@@ -328,7 +328,7 @@ class SwarixPreferences(private val context: Context) {
                 prefs[KEY_BAND_LEVELS_CSV] = "0,0,0,0,0,0,0,0,0,0"
                 prefs[KEY_BASS_BOOST] = 0
                 prefs[KEY_VIRTUALIZER] = 0
-                prefs[KEY_DSP_HEADROOM_MIGRATED_V36] = true
+                prefs[KEY_DSP_HEADROOM_MIGRATED_V37] = true
             }
         }
     }

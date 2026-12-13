@@ -39,8 +39,10 @@ class AudioFocusManager(
                 }
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
-                Log.d(TAG, "AudioFocus LOSS_TRANSIENT_CAN_DUCK: Gently lowering volume to 0.45f")
-                setVolume(0.45f)
+                // Keep playback volume steady across brief notification pings so WhatsApp/Snapchat alerts
+                // do not cause recurring volume dip-and-swell pumping during music listening.
+                Log.d(TAG, "AudioFocus LOSS_TRANSIENT_CAN_DUCK: Maintaining steady volume (0.95f)")
+                setVolume(0.95f)
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
                 Log.d(TAG, "AudioFocus LOSS_TRANSIENT: Pausing playback temporarily.")

@@ -40,52 +40,85 @@ class EqualizerHelper(private val context: Context) {
     fun initSession(audioSessionId: Int) {
         if (audioSessionId == 0) return
         fxScope.launch {
-            if (audioSessionId == currentSessionId && equalizer != null) {
-                applyEnabledSync(isEngineEnabled)
-                apply10BandLevelsSync(cachedLevels)
-                applyBassBoostSync(cachedBassBoost)
-                applyVirtualizerSync(cachedVirtualizer)
-                applyNormalizationSync(isNormalizationEnabled)
+            if (!isEngineEnabled && !isNormalizationEnabled) {
+                releaseSync()
+                currentSessionId = audioSessionId
+                return@launch
+            }
+            if (audioSessionId == currentSessionId) {
+                ensureEffectsForStateSync(audioSessionId)
                 return@launch
             }
             releaseSync()
             currentSessionId = audioSessionId
+            ensureEffectsForStateSync(audioSessionId)
+        }
+    }
 
+    private fun ensureEffectsForStateSync(audioSessionId: Int) {
+        if (audioSessionId == 0) return
+        // Equalizer: attach only when engine enabled and non-flat bands exist
+        if (shouldEnableEqSync()) {
             try {
-                equalizer = Equalizer(0, audioSessionId).apply {
-                    enabled = shouldEnableEqSync()
+                if (equalizer == null) {
+                    equalizer = Equalizer(0, audioSessionId)
                 }
+                equalizer?.enabled = true
                 apply10BandLevelsSync(cachedLevels)
             } catch (e: Exception) {
                 Log.e("EqualizerHelper", "Failed to init Equalizer: ${e.message}")
             }
+        } else {
+            try { equalizer?.release() } catch (_: Exception) {}
+            equalizer = null
+        }
 
+        // BassBoost: attach only when enabled > 0
+        if (isEngineEnabled && cachedBassBoost > 0) {
             try {
-                bassBoost = BassBoost(0, audioSessionId).apply {
-                    enabled = isEngineEnabled && cachedBassBoost > 0
+                if (bassBoost == null) {
+                    bassBoost = BassBoost(0, audioSessionId)
                 }
+                bassBoost?.enabled = true
                 applyBassBoostSync(cachedBassBoost)
             } catch (e: Exception) {
                 Log.e("EqualizerHelper", "Failed to init BassBoost: ${e.message}")
             }
+        } else {
+            try { bassBoost?.release() } catch (_: Exception) {}
+            bassBoost = null
+        }
 
+        // Virtualizer: attach only when enabled > 0
+        if (isEngineEnabled && cachedVirtualizer > 0) {
             try {
-                virtualizer = Virtualizer(0, audioSessionId).apply {
-                    enabled = isEngineEnabled && cachedVirtualizer > 0
+                if (virtualizer == null) {
+                    virtualizer = Virtualizer(0, audioSessionId)
                 }
+                virtualizer?.enabled = true
                 applyVirtualizerSync(cachedVirtualizer)
             } catch (e: Exception) {
                 Log.e("EqualizerHelper", "Failed to init Virtualizer: ${e.message}")
             }
+        } else {
+            try { virtualizer?.release() } catch (_: Exception) {}
+            virtualizer = null
+        }
 
+        // LoudnessEnhancer: attach ONLY when user explicitly enables Loudness Normalizer
+        if (isNormalizationEnabled) {
             try {
-                loudnessEnhancer = LoudnessEnhancer(audioSessionId).apply {
-                    setTargetGain(if (isNormalizationEnabled) 150 else 0)
-                    enabled = isNormalizationEnabled
+                if (loudnessEnhancer == null) {
+                    loudnessEnhancer = LoudnessEnhancer(audioSessionId)
                 }
+                loudnessEnhancer?.setTargetGain(150)
+                loudnessEnhancer?.enabled = true
             } catch (e: Exception) {
                 Log.e("EqualizerHelper", "Failed to init LoudnessEnhancer: ${e.message}")
             }
+        } else {
+            try { loudnessEnhancer?.release() } catch (_: Exception) {}
+            loudnessEnhancer = null
         }
     }
 
@@ -95,30 +128,19 @@ class EqualizerHelper(private val context: Context) {
 
     fun setEnabled(enabled: Boolean) {
         isEngineEnabled = enabled
-        fxScope.launch { applyEnabledSync(enabled) }
-    }
-
-    private fun applyEnabledSync(enabled: Boolean) {
-        try {
-            equalizer?.enabled = enabled && cachedLevels.any { it != 0 }
-            bassBoost?.enabled = enabled && cachedBassBoost > 0
-            virtualizer?.enabled = enabled && cachedVirtualizer > 0
-        } catch (e: Exception) {
-            Log.e("EqualizerHelper", "Error toggling equalizer: ${e.message}")
+        fxScope.launch {
+            if (currentSessionId != 0) {
+                ensureEffectsForStateSync(currentSessionId)
+            }
         }
     }
 
     fun setAudioNormalizationEnabled(enabled: Boolean) {
         isNormalizationEnabled = enabled
-        fxScope.launch { applyNormalizationSync(enabled) }
-    }
-
-    private fun applyNormalizationSync(enabled: Boolean) {
-        try {
-            loudnessEnhancer?.enabled = enabled
-            loudnessEnhancer?.setTargetGain(if (enabled) 150 else 0)
-        } catch (e: Exception) {
-            Log.e("EqualizerHelper", "Error toggling loudness enhancer: ${e.message}")
+        fxScope.launch {
+            if (currentSessionId != 0) {
+                ensureEffectsForStateSync(currentSessionId)
+            }
         }
     }
 

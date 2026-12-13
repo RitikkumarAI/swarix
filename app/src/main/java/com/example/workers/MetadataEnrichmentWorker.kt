@@ -52,15 +52,14 @@ class MetadataEnrichmentWorker(
             }
 
             var enrichedCount = 0
-            for (song in allSongs) {
-                // Focus on songs with placeholder or generic tags, or local files
+            for (song in allSongs.filter { it.isLocal }.take(10)) {
                 val needsEnrichment = song.genre.isBlank() ||
                         song.genre.equals("Pop", ignoreCase = true) ||
                         song.genre.equals("Unknown", ignoreCase = true) ||
                         song.mood.isBlank() ||
                         song.mood.equals("Chill", ignoreCase = true)
 
-                if (needsEnrichment || song.isLocal) {
+                if (needsEnrichment) {
                     try {
                         val prompt = """
                             Analyze the song '${song.title}' by artist '${song.artist}' (album: '${song.album}').

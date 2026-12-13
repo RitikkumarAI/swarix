@@ -50,6 +50,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -187,13 +188,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val topArtistsSpotlight: StateFlow<List<Artist>> = recentlyPlayed.combine(allSongs) { recent, all ->
         recent.take(10).map { it.artist }.distinct().map { artistName ->
-            val songs = all.filter { it.artist == artistName }
+            val cleanPrimary = artistName.split(",", "&", "feat.", "ft.").firstOrNull()?.trim().orEmpty().ifBlank { artistName }
+            val songs = all.filter { it.artist.contains(cleanPrimary, ignoreCase = true) }
+            val cachedPortrait = com.example.data.remote.JioSaavnService.getCachedArtistPortrait(cleanPrimary)
             Artist(
-                name = artistName,
-                songCount = songs.size,
-                artworkUri = songs.firstOrNull()?.artworkUri ?: ""
+                name = cleanPrimary,
+                songCount = songs.size.coerceAtLeast(1),
+                artworkUri = cachedPortrait
             )
-        }.take(5)
+        }.distinctBy { it.name.lowercase() }.take(8)
     }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -494,12 +497,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        viewModelScope.launch {
-            allSongs.collect { songs ->
-                if (songs.isNotEmpty()) {
-                    aiCacheDataStore.seedInitialCacheIfEmpty(songs)
-                }
-            }
+        viewModelScope.launch(Dispatchers.IO) {
+            val songs = allSongs.first { it.isNotEmpty() }
+            aiCacheDataStore.seedInitialCacheIfEmpty(songs)
         }
 
         viewModelScope.launch {

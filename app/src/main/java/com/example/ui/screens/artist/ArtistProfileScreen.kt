@@ -114,6 +114,21 @@ fun ArtistProfileScreen(
     val scrollOffset = remember { derivedStateOf { listState.firstVisibleItemScrollOffset } }
     val headerAlpha by animateFloatAsState(targetValue = (1f - (scrollOffset.value / 400f)).coerceIn(0f, 1f), label = "header_alpha")
 
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val resolvedBannerUrl by produceState(
+        initialValue = com.example.data.remote.JioSaavnService.getCachedArtistPortrait(artistName).ifBlank { artistArtworkUri },
+        artistName,
+        artistArtworkUri
+    ) {
+        val current = value
+        if (current.isBlank() || current.contains("150x150") || current.contains("wikimedia") || current.contains("unsplash")) {
+            val hd = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.example.data.remote.JioSaavnService.resolveArtistPortrait(artistName)
+            }
+            if (hd.isNotBlank()) value = hd
+        }
+    }
+
     Box(modifier = modifier.fillMaxSize().background(colors.mainBackground)) {
         LazyColumn(
             state = listState,
@@ -129,8 +144,13 @@ fun ArtistProfileScreen(
                         .graphicsLayer { alpha = headerAlpha }
                 ) {
                     AsyncImage(
-                        model = artistArtworkUri.ifBlank {
-                            fallbackArtists.find { it.name.equals(artistName, ignoreCase = true) }?.artworkUri.orEmpty()
+                        model = remember(resolvedBannerUrl) {
+                            coil.request.ImageRequest.Builder(context)
+                                .data(resolvedBannerUrl)
+                                .size(1024, 1024)
+                                .scale(coil.size.Scale.FILL)
+                                .crossfade(false)
+                                .build()
                         },
                         contentDescription = artistName,
                         contentScale = ContentScale.Crop,
@@ -150,14 +170,14 @@ fun ArtistProfileScreen(
                             Icon(
                                 imageVector = Icons.Default.Verified,
                                 contentDescription = "Verified Artist",
-                                tint = Color(0xFF1ED760),
+                                tint = colors.primaryAccent,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = "Verified Artist",
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    color = Color(0xFF1ED760),
+                                    color = colors.primaryAccent,
                                     fontWeight = FontWeight.SemiBold
                                 )
                             )
@@ -489,20 +509,12 @@ fun ArtistProfileScreen(
                                             onRelatedArtistClick(relArtist.name, relArtist.artworkUri)
                                         }
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(76.dp)
-                                            .clip(CircleShape)
-                                            .background(colors.elevatedSurface)
-                                            .border(1.5.dp, colors.divider, CircleShape)
-                                    ) {
-                                        AsyncImage(
-                                            model = relArtist.artworkUri,
-                                            contentDescription = relArtist.name,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier.fillMaxSize()
-                                        )
-                                    }
+                                    com.example.ui.components.ArtistAvatarCircle(
+                                        artistName = relArtist.name,
+                                        initialArtwork = relArtist.artworkUri,
+                                        size = 76.dp,
+                                        borderColor = colors.divider
+                                    )
                                     Spacer(modifier = Modifier.height(6.dp))
                                     Text(
                                         text = relArtist.name,

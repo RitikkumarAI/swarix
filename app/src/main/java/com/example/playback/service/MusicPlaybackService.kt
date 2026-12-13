@@ -40,6 +40,8 @@ class MusicPlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
+    @Volatile private var isForegroundStarted: Boolean = false
+    @Volatile private var lastNotificationUpdateMs: Long = 0L
 
     override fun onCreate() {
         super.onCreate()
@@ -210,6 +212,7 @@ class MusicPlaybackService : MediaSessionService() {
     }
 
     private fun promoteToForeground() {
+        if (isForegroundStarted) return
         try {
             val notification = buildMediaNotification()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -222,12 +225,16 @@ class MusicPlaybackService : MediaSessionService() {
             } else {
                 startForeground(NOTIFICATION_ID, notification)
             }
+            isForegroundStarted = true
         } catch (t: Throwable) {
             Log.e(TAG, "Failed to startForeground: ${t.message}", t)
         }
     }
 
     private fun updateNotification() {
+        val now = System.currentTimeMillis()
+        if (now - lastNotificationUpdateMs < 350L) return
+        lastNotificationUpdateMs = now
         try {
             val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             val notification = buildMediaNotification()
