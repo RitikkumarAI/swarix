@@ -1,0 +1,8 @@
+{
+  "versionCode": 28,
+  "versionName": "3.7",
+  "releaseTitle": "SOREX / Swarix v3.7 \u2013 Zero-ANR Startup, HD Singer Portraits, Exact Track Match & Bit-Clean Volume",
+  "changelog": "1. Eliminated 'Swarix isn't responding' (ANR): Removed blocking foreground service startup from MainActivity, offloaded FrameMetrics tracking to a background thread, bounded Room enrichment churn, guarded foreground notifications, and moved initial AI cache seeding off the Main thread\n2. Ultra-Sharp HD Singer Face Portraits: Upgraded Home Artist Spotlight, Search Popular Singers Directory, Popular Artists & Artist Profile to crisp 512px/1000px real singer face portraits instead of blurry thumbnails or movie posters\n3. Exact Track Sync (No Mismatched Song Playing): Removed ExoPlayer internal shuffle desync and eliminated loose iTunes-to-JioSaavn fallback matching so the displayed song always matches the exact playing track\n4. Steady Zero-Pumping Audio Volume: Disabled unnecessary hardware EQ/LoudnessEnhancer session hooks when DSP is OFF and eliminated harsh notification transient ducking",
+  "apkUrl": "https://github.com/RitikkumarAI/swarix/releases/download/v3.7/swarix.apk",
+  "releasePageUrl": "https://github.com/RitikkumarAI/swarix/releases/tag/v3.7"
+}
