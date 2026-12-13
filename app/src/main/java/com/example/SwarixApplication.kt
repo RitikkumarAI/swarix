@@ -9,6 +9,10 @@ import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 class SwarixApplication : Application(), ImageLoaderFactory {
 
@@ -41,6 +45,18 @@ class SwarixApplication : Application(), ImageLoaderFactory {
         super.onCreate()
         initNotificationChannels()
         setupGlobalCrashHandler()
+        com.example.data.remote.JioSaavnService.initPortraitCache(this)
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            listOf(
+                "Arijit Singh", "Sonu Nigam", "Udit Narayan", "Kumar Sanu",
+                "KK", "Shreya Ghoshal", "Atif Aslam", "Diljit Dosanjh",
+                "Karan Aujla", "Sidhu Moose Wala", "AP Dhillon", "Yo Yo Honey Singh"
+            ).forEach { artist ->
+                try {
+                    com.example.data.remote.JioSaavnService.resolveArtistPortrait(artist)
+                } catch (_: Throwable) {}
+            }
+        }
     }
 
     private fun initNotificationChannels() {

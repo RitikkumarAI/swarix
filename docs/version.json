@@ -1,8 +1,8 @@
 {
-  "versionCode": 26,
-  "versionName": "3.5",
-  "releaseTitle": "SOREX / Swarix v3.5 – Liquid-Glass Obsidian Design, Zero-ANR Audio Engine & Stable Streaming",
-  "changelog": "1. Luxury Dark Liquid-Glass & Champagne Gold UI: Frosted glass Settings cards with specular rim borders, Profile Hero with Golden Crown badge, inline Golden Waveform Equalizer row, inline Theme segmented selector ([Dark | Light | System]), floating Liquid-Glass MiniPlayer with champagne Play/Pause ring & Bottom Navigation glow, and frosted dark OTA Update dialog\n2. Zero-ANR & Zero UI Lag: Offloaded native Equalizer/BassBoost/Virtualizer/Visualizer JNI calls off Main thread, isolated 5s friend-activity & 500ms progress tickers out of root Scaffold, and added Coil thumbnail downsampling on Home\n3. Stable Volume (No Fluctuation): Eliminated hardware DRC volume pumping by balancing default headroom, softening Loudness Normalizer (+2.5dB), restoring volume reliably on track readiness, and fixing premature crossfade duration checks\n4. Weak-Connection Streaming Resilience: Tuned ExoPlayer rebuffer thresholds (1.5s startup / 4.0s rebuffer cushion / 45s min buffer) with persistent keep-alive HTTP transport\n5. Includes all v3.4 150+ Singer Discography, v3.3 Zero-ANR search, and v3.1 Hybrid AI Recommendation features",
-  "apkUrl": "https://github.com/RitikkumarAI/swarix/releases/download/v3.5/swarix.apk",
-  "releasePageUrl": "https://github.com/RitikkumarAI/swarix/releases/tag/v3.5"
+  "versionCode": 27,
+  "versionName": "3.6",
+  "releaseTitle": "SOREX / Swarix v3.6 – Real Singer Portraits, Full-Length Songs, Popular/Trending Search & Zero-Pumping Audio",
+  "changelog": "1. Real Singer Portraits for All 222+ Artists: Dynamically resolves genuine singer face portraits across Bollywood, Punjabi, Haryanvi, Indie Pop, South Indian & Hip-Hop via JioSaavn/Deezer CDNs + expandable 'See All 222' Grid View (no blank circles or stock mic icons)\n2. Popular, New & Trending Search Ranking + Exact Selection Priority: Ranks official high-play hits and new releases above Lo-Fi/Slowed/Remix/Karaoke covers, and always plays & displays your clicked search song first\n3. Complete Songs Only & Accurate Duration: Eliminates 30-second iTunes preview leaks and _p.mp4 preview clips, and synchronizes exact playable track durations directly from ExoPlayer\n4. Strict Volume Stability & Zero-ANR Fix: Added anti-clipping EQ headroom normalization, one-time DSP flat migration for existing installs, removed mid-playback replaceMediaItem reloads & Main-thread bitmap scaling, and fixed Search/Home status bar overlap",
+  "apkUrl": "https://github.com/RitikkumarAI/swarix/releases/download/v3.6/swarix.apk",
+  "releasePageUrl": "https://github.com/RitikkumarAI/swarix/releases/tag/v3.6"
 }

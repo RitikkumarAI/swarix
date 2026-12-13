@@ -65,6 +65,25 @@ object JioSaavnService {
 
     private val searchCache = ConcurrentHashMap<String, CachedSearch>()
     private val artistCatalogCache = ConcurrentHashMap<String, CachedArtistCatalog>()
+    private val artistPortraitCache = ConcurrentHashMap<String, String>()
+    private val portraitSemaphore = kotlinx.coroutines.sync.Semaphore(4)
+    @Volatile private var portraitPrefs: android.content.SharedPreferences? = null
+
+    fun initPortraitCache(context: android.content.Context) {
+        if (portraitPrefs != null) return
+        val prefs = context.applicationContext.getSharedPreferences("swarix_artist_portraits", android.content.Context.MODE_PRIVATE)
+        portraitPrefs = prefs
+        prefs.all.forEach { (k, v) ->
+            val str = v as? String
+            if (!str.isNullOrBlank() && !str.contains("wikimedia") && !str.contains("unsplash")) {
+                artistPortraitCache[k] = str
+            }
+        }
+    }
+
+    fun getCachedArtistPortrait(artistName: String): String {
+        return artistPortraitCache[artistName.trim().lowercase()].orEmpty()
+    }
 
     fun decryptMediaUrl(encryptedUrl: String, preferredBitrate: String = "320"): String {
         if (encryptedUrl.isBlank()) return ""
@@ -124,6 +143,12 @@ object JioSaavnService {
             else -> "_320.mp4"
         }
         return rawUrl.trim()
+            .replace("preview.saavncdn.com", "aac.saavncdn.com")
+            .replace("_12_p.mp4", targetSuffix)
+            .replace("_48_p.mp4", targetSuffix)
+            .replace("_96_p.mp4", targetSuffix)
+            .replace("_160_p.mp4", targetSuffix)
+            .replace("_320_p.mp4", targetSuffix)
             .replace("_12.mp4", targetSuffix)
             .replace("_48.mp4", targetSuffix)
             .replace("_96.mp4", targetSuffix)
@@ -246,8 +271,14 @@ object JioSaavnService {
         )
         val album = cleanHtml(moreInfo?.optString("album", "").orEmpty().ifBlank { item.optString("album", "Swarix Music") })
         val durationSec = (moreInfo?.optString("duration", "")?.toLongOrNull())
-            ?: (item.optString("duration", "240").toLongOrNull()) ?: 240L
+            ?: (item.optString("duration", "")?.toLongOrNull()) ?: 0L
+        // Reject ringtone / 30s preview fragments when a full song stream isn't provided
+        if (durationSec in 1L..44L) return null
         val durationMs = durationSec * 1000L
+
+        val rawPlays = item.optString("play_count", "").toLongOrNull()
+            ?: moreInfo?.optString("play_count", "")?.toLongOrNull() ?: 0L
+        val scaledPopularity = (rawPlays / 10_000L).toInt().coerceIn(0, 50_000)
 
         val apiLanguage = normalizeApiLanguage(
             item.optString("language", "").ifBlank { moreInfo?.optString("language", "").orEmpty() }
@@ -270,7 +301,7 @@ object JioSaavnService {
             mood = inferredMood,
             lyrics = "Streaming track: $title by $artist ($album)",
             isFavorite = false,
-            playCount = 0,
+            playCount = scaledPopularity,
             dateAdded = System.currentTimeMillis() - (index * 1000L),
             isLocal = false,
             language = apiLanguage,
@@ -338,7 +369,10 @@ object JioSaavnService {
                 if (link.isNotBlank()) bestArt = link
             }
         }
-        val durationSec = item.optString("duration", "240").toLongOrNull() ?: 240L
+        val durationSec = item.optString("duration", "").toLongOrNull() ?: item.optLong("duration", 0L)
+        if (durationSec in 1L..44L) return null
+        val rawPlays = item.optLong("playCount", 0L).let { if (it > 0L) it else item.optString("playCount", "").toLongOrNull() ?: 0L }
+        val scaledPopularity = (rawPlays / 10_000L).toInt().coerceIn(0, 50_000)
         val apiLanguage = normalizeApiLanguage(item.optString("language", ""))
         val year = item.optString("year", "").toIntOrNull()
         val label = cleanHtml(item.optString("label", ""))
@@ -357,7 +391,7 @@ object JioSaavnService {
             mood = inferredMood,
             lyrics = "Streaming track: $title by $artist ($album)",
             isFavorite = false,
-            playCount = 0,
+            playCount = scaledPopularity,
             dateAdded = System.currentTimeMillis() - (index * 1000L),
             isLocal = false,
             language = apiLanguage,
@@ -488,17 +522,17 @@ object JioSaavnService {
                 tKey.isNotBlank() && !seenTitleKeys.contains(tKey)
             }
 
-            // Resolve full-length 320kbps JioSaavn streams for top missing tracks in parallel
-            val bridgeTargets = unresolvedForBridge.take(18)
-            val bridgedSongs = bridgeTargets.map { itunesSong ->
-                async {
-                    resolveSingleItunesTrackToJioSaavn(itunesSong)
-                }
-            }.awaitAll()
-            bridgedSongs.forEach { addSongUnique(it) }
-
-            // Keep remaining iTunes catalog entries directly playable (lazily upgraded on click via resolvePlayableSong)
-            unresolvedForBridge.drop(18).forEach { addSongUnique(it) }
+            // Resolve full-length 320kbps JioSaavn streams for missing iTunes catalog tracks in bounded batches;
+            // NEVER serve raw 30-second iTunes previews pretending to be full songs.
+            val bridgeTargets = unresolvedForBridge.take(40)
+            for (chunk in bridgeTargets.chunked(12)) {
+                val bridgedSongs = chunk.map { itunesSong ->
+                    async { resolveSingleItunesTrackToJioSaavn(itunesSong) }
+                }.awaitAll()
+                bridgedSongs
+                    .filter { !it.id.startsWith("itunes_") && !it.contentUri.contains("audio-ssl.itunes.apple.com") }
+                    .forEach { addSongUnique(it) }
+            }
 
             // Include iTunes albums if albums list is sparse
             val iTunesAlbums = iTunesAlbumsDeferred.await()
@@ -613,20 +647,28 @@ object JioSaavnService {
             cleanTitle
         }
 
-        val candidates = fetchPrimaryResults(queryWithAlbum, itunesSong.artist, 6, 1)
-            .ifEmpty { fetchPrimaryResults(cleanTitle, itunesSong.artist, 6, 1) }
+        val candidates = (fetchPrimaryResults(queryWithAlbum, itunesSong.artist, 10, 1) +
+            fetchMirrorResults(queryWithAlbum, 10, 1) +
+            fetchPrimaryResults(cleanTitle, itunesSong.artist, 10, 1))
+            .distinctBy { it.id }
 
         val match = candidates.firstOrNull { cand ->
             val ct = cand.title.lowercase()
             val itT = cleanTitle.lowercase()
-            !ct.contains("instrumental") && !ct.contains("karaoke") &&
+            val fullLengthOk = cand.durationMs <= 0L || cand.durationMs >= 60_000L
+            fullLengthOk && !ct.contains("instrumental") && !ct.contains("karaoke") &&
                 (ct == itT || ct.startsWith(itT) || ct.contains(itT) || itT.contains(ct))
-        } ?: candidates.firstOrNull { !it.title.contains("instrumental", ignoreCase = true) }
+        } ?: candidates.firstOrNull {
+            (it.durationMs <= 0L || it.durationMs >= 60_000L) &&
+                !it.title.contains("instrumental", ignoreCase = true)
+        }
 
-        return if (match != null && match.contentUri.isNotBlank()) {
+        return if (match != null && match.contentUri.isNotBlank() && !match.contentUri.contains("audio-ssl.itunes.apple.com")) {
             match.copy(
-                artist = itunesSong.artist,
+                title = itunesSong.title.ifBlank { match.title },
+                artist = itunesSong.artist.ifBlank { match.artist },
                 album = itunesSong.album.ifBlank { match.album },
+                durationMs = if (match.durationMs >= 60_000L) match.durationMs else itunesSong.durationMs,
                 artworkUri = itunesSong.artworkUri.ifBlank { match.artworkUri },
                 language = itunesSong.language.ifBlank { match.language },
                 releaseYear = itunesSong.releaseYear ?: match.releaseYear
@@ -966,6 +1008,76 @@ object JioSaavnService {
             }
         }
         return emptyList()
+    }
+
+    /**
+     * Resolves a singer's real face portrait from JioSaavn Artist Search, Deezer Artist API,
+     * or their top release artwork, caching results in memory and SharedPreferences.
+     */
+    suspend fun resolveArtistPortrait(artistName: String): String = withContext(Dispatchers.IO) {
+        val clean = artistName.trim()
+        if (clean.isBlank()) return@withContext ""
+        val key = clean.lowercase()
+        artistPortraitCache[key]?.let { if (it.isNotBlank()) return@withContext it }
+
+        portraitSemaphore.acquire()
+        try {
+            artistPortraitCache[key]?.let { if (it.isNotBlank()) return@withContext it }
+
+            var resolved = ""
+            // 1. JioSaavn Artist API
+            val jio = findBestJioSaavnArtist(clean)?.second.orEmpty()
+            if (jio.isNotBlank() && !jio.contains("artist-default") && !jio.contains("default-artist")) {
+                resolved = jio.replace("http://", "https://")
+            }
+
+            // 2. Deezer Artist Portrait API (crisp real singer faces, zero 403/auth)
+            if (resolved.isBlank()) {
+                resolved = fetchDeezerArtistPortrait(clean)
+            }
+
+            // 3. Fallback to singer's primary JioSaavn top track artwork
+            if (resolved.isBlank()) {
+                val track = fetchPrimaryResults(clean, clean, 5, 1)
+                    .firstOrNull { it.artist.contains(clean, ignoreCase = true) && it.artworkUri.isNotBlank() }
+                if (track != null) resolved = track.artworkUri
+            }
+
+            if (resolved.isNotBlank()) {
+                artistPortraitCache[key] = resolved
+                portraitPrefs?.edit()?.putString(key, resolved)?.apply()
+            }
+            resolved
+        } finally {
+            portraitSemaphore.release()
+        }
+    }
+
+    private fun fetchDeezerArtistPortrait(artistName: String): String {
+        return try {
+            val encoded = URLEncoder.encode(artistName, "UTF-8")
+            val url = "https://api.deezer.com/search/artist?q=$encoded&limit=3"
+            val req = Request.Builder()
+                .url(url)
+                .addHeader("Accept", "application/json")
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return ""
+                val json = parseCleanJsonObject(resp.body?.string().orEmpty()) ?: return ""
+                val data = json.optJSONArray("data") ?: return ""
+                for (i in 0 until data.length()) {
+                    val obj = data.optJSONObject(i) ?: continue
+                    val pic = obj.optString("picture_big", "").ifBlank { obj.optString("picture_medium", "") }
+                    if (pic.isNotBlank() && !pic.contains("artist//") && !pic.contains("/images/artist/000")) {
+                        return pic.replace("http://", "https://")
+                    }
+                }
+                ""
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Deezer artist portrait lookup failed for '$artistName': ${e.message}")
+            ""
+        }
     }
 }
 

@@ -9,7 +9,7 @@ import urllib.error
 def main():
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
     repo = os.environ.get("GITHUB_REPOSITORY", "RitikkumarAI/swarix")
-    tag = os.environ.get("RELEASE_TAG", "v3.5")
+    tag = os.environ.get("RELEASE_TAG", "v3.6")
     name = f"Swarix Music Player {tag} (Official Multi-Platform)"
     
     if not token:
@@ -37,9 +37,9 @@ def main():
         if os.path.exists("docs/version.json"):
             with open("docs/version.json", "r") as f:
                 v_data = json.load(f)
-        v_data["versionCode"] = 26
+        v_data["versionCode"] = 27
         v_data["versionName"] = version_clean
-        v_data["releaseTitle"] = f"SOREX / Swarix {tag} – Liquid-Glass Obsidian Design, Zero-ANR Audio Engine & Stable Streaming"
+        v_data["releaseTitle"] = f"SOREX / Swarix {tag} – Real Singer Portraits, Full-Length Songs, Popular/Trending Search & Zero-Pumping Audio"
         v_data["apkUrl"] = f"https://github.com/{repo}/releases/download/{tag}/swarix.apk"
         v_data["releasePageUrl"] = f"https://github.com/{repo}/releases/tag/{tag}"
         with open("docs/version.json", "w") as f:

@@ -26,27 +26,7 @@ data class RegisteredArtist(
  */
 object ArtistCatalogRegistry {
 
-    private val VERIFIED_ARTWORK = mapOf(
-        "Arijit Singh" to "https://upload.wikimedia.org/wikipedia/commons/thumb/b/b7/Arijit_Singh_performance_at_Chandigarh_2025.jpg/500px-Arijit_Singh_performance_at_Chandigarh_2025.jpg",
-        "Diljit Dosanjh" to "https://upload.wikimedia.org/wikipedia/commons/thumb/e/e2/Diljit_Dosanjh.jpg/500px-Diljit_Dosanjh.jpg",
-        "Sidhu Moose Wala" to "https://upload.wikimedia.org/wikipedia/commons/thumb/7/7a/Sidhu_Moose_Wala_during_the_shooting_of_his_film_Moosa_Jatt_%28cropped%29.jpg/500px-Sidhu_Moose_Wala_during_the_shooting_of_his_film_Moosa_Jatt_%28cropped%29.jpg",
-        "Shreya Ghoshal" to "https://upload.wikimedia.org/wikipedia/commons/thumb/a/a0/Shreya_Ghoshal_Behindwoods_Gold_Icons_Awards_2023_%28cropped%29.jpg/500px-Shreya_Ghoshal_Behindwoods_Gold_Icons_Awards_2023_%28cropped%29.jpg",
-        "Pritam" to "https://upload.wikimedia.org/wikipedia/commons/thumb/7/7b/Pritam_at_the_Filmfare_Glamour_and_Style_Awards_2016.jpg/500px-Pritam_at_the_Filmfare_Glamour_and_Style_Awards_2016.jpg",
-        "Sonu Nigam" to "https://upload.wikimedia.org/wikipedia/commons/thumb/6/69/Sonu_Nigam_in_2017.jpg/500px-Sonu_Nigam_in_2017.jpg",
-        "AP Dhillon" to "https://upload.wikimedia.org/wikipedia/commons/thumb/9/95/AP_Dhillon_CA.jpg/500px-AP_Dhillon_CA.jpg",
-        "Badshah" to "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c5/Badshah_at_the_launch_of_his_song_%E2%80%98Heartless%E2%80%99_%28cropped%29.jpg/500px-Badshah_at_the_launch_of_his_song_%E2%80%98Heartless%E2%80%99_%28cropped%29.jpg",
-        "Jubin Nautiyal" to "https://upload.wikimedia.org/wikipedia/commons/thumb/9/90/Jubin_Nauityal_at_the_Good_Homes_Awards_2015.jpg/500px-Jubin_Nauityal_at_the_Good_Homes_Awards_2015.jpg",
-        "Neha Kakkar" to "https://upload.wikimedia.org/wikipedia/commons/thumb/8/87/Neha_Kakkar_in_2019.jpg/500px-Neha_Kakkar_in_2019.jpg",
-        "Atif Aslam" to "https://upload.wikimedia.org/wikipedia/commons/thumb/2/2d/Atif_Aslam_at_Badlapur_%28cropped%29.jpg/500px-Atif_Aslam_at_Badlapur_%28cropped%29.jpg",
-        "Taylor Swift" to "https://upload.wikimedia.org/wikipedia/commons/thumb/b/b1/Taylor_Swift_at_the_2023_MTV_Video_Music_Awards_4.jpg/500px-Taylor_Swift_at_the_2023_MTV_Video_Music_Awards_4.jpg",
-        "Ed Sheeran" to "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c1/Ed_Sheeran-6886_%28cropped%29.jpg/500px-Ed_Sheeran-6886_%28cropped%29.jpg",
-        "The Weeknd" to "https://upload.wikimedia.org/wikipedia/commons/thumb/a/a0/The_Weeknd_Cannes_2023.png/500px-The_Weeknd_Cannes_2023.png",
-        "Bruno Mars" to "https://upload.wikimedia.org/wikipedia/commons/thumb/8/8e/Bruno_Mars_2017.jpg/500px-Bruno_Mars_2017.jpg"
-    )
-
-    private const val FALLBACK_SINGER_ART = "https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=400&auto=format&fit=crop&q=80"
-
-    private fun art(name: String): String = VERIFIED_ARTWORK[name] ?: FALLBACK_SINGER_ART
+    private fun art(name: String): String = ""
 
     private fun entry(
         name: String,
@@ -301,10 +281,15 @@ object ArtistCatalogRegistry {
     fun toDomainArtists(category: ArtistRegionCategory? = null): List<Artist> {
         val list = if (category == null) allArtists else allArtists.filter { it.category == category }
         return list.map {
+            val cachedPortrait = try {
+                com.example.data.remote.JioSaavnService.getCachedArtistPortrait(it.name)
+            } catch (_: Throwable) {
+                ""
+            }
             Artist(
                 name = it.name,
                 songCount = 50,
-                artworkUri = it.artworkUri
+                artworkUri = cachedPortrait.ifBlank { it.artworkUri }
             )
         }
     }

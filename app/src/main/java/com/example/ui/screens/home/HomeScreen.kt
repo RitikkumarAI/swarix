@@ -126,21 +126,21 @@ fun HomeScreen(
 
     val popularArtists = remember {
         listOf(
-            Artist("Arijit Singh", 58, "https://upload.wikimedia.org/wikipedia/commons/thumb/b/b7/Arijit_Singh_performance_at_Chandigarh_2025.jpg/500px-Arijit_Singh_performance_at_Chandigarh_2025.jpg"),
-            Artist("Diljit Dosanjh", 32, "https://upload.wikimedia.org/wikipedia/commons/thumb/e/e2/Diljit_Dosanjh.jpg/500px-Diljit_Dosanjh.jpg"),
-            Artist("Sidhu Moose Wala", 44, "https://upload.wikimedia.org/wikipedia/commons/thumb/7/7a/Sidhu_Moose_Wala_during_the_shooting_of_his_film_Moosa_Jatt_%28cropped%29.jpg/500px-Sidhu_Moose_Wala_during_the_shooting_of_his_film_Moosa_Jatt_%28cropped%29.jpg"),
-            Artist("Shreya Ghoshal", 42, "https://upload.wikimedia.org/wikipedia/commons/thumb/a/a0/Shreya_Ghoshal_Behindwoods_Gold_Icons_Awards_2023_%28cropped%29.jpg/500px-Shreya_Ghoshal_Behindwoods_Gold_Icons_Awards_2023_%28cropped%29.jpg"),
-            Artist("Pritam", 35, "https://upload.wikimedia.org/wikipedia/commons/thumb/7/7b/Pritam_at_the_Filmfare_Glamour_and_Style_Awards_2016.jpg/500px-Pritam_at_the_Filmfare_Glamour_and_Style_Awards_2016.jpg"),
-            Artist("Sonu Nigam", 40, "https://upload.wikimedia.org/wikipedia/commons/thumb/6/69/Sonu_Nigam_in_2017.jpg/500px-Sonu_Nigam_in_2017.jpg"),
-            Artist("AP Dhillon", 22, "https://upload.wikimedia.org/wikipedia/commons/thumb/9/95/AP_Dhillon_CA.jpg/500px-AP_Dhillon_CA.jpg"),
-            Artist("Badshah", 30, "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c5/Badshah_at_the_launch_of_his_song_%E2%80%98Heartless%E2%80%99_%28cropped%29.jpg/500px-Badshah_at_the_launch_of_his_song_%E2%80%98Heartless%E2%80%99_%28cropped%29.jpg"),
-            Artist("Jubin Nautiyal", 28, "https://upload.wikimedia.org/wikipedia/commons/thumb/9/90/Jubin_Nauityal_at_the_Good_Homes_Awards_2015.jpg/500px-Jubin_Nauityal_at_the_Good_Homes_Awards_2015.jpg"),
-            Artist("Neha Kakkar", 25, "https://upload.wikimedia.org/wikipedia/commons/thumb/8/87/Neha_Kakkar_in_2019.jpg/500px-Neha_Kakkar_in_2019.jpg"),
-            Artist("Atif Aslam", 35, "https://upload.wikimedia.org/wikipedia/commons/thumb/2/2d/Atif_Aslam_at_Badlapur_%28cropped%29.jpg/500px-Atif_Aslam_at_Badlapur_%28cropped%29.jpg"),
-            Artist("Taylor Swift", 45, "https://upload.wikimedia.org/wikipedia/commons/thumb/b/b1/Taylor_Swift_at_the_2023_MTV_Video_Music_Awards_4.jpg/500px-Taylor_Swift_at_the_2023_MTV_Video_Music_Awards_4.jpg"),
-            Artist("Ed Sheeran", 38, "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c1/Ed_Sheeran-6886_%28cropped%29.jpg/500px-Ed_Sheeran-6886_%28cropped%29.jpg"),
-            Artist("The Weeknd", 34, "https://upload.wikimedia.org/wikipedia/commons/thumb/a/a0/The_Weeknd_Cannes_2023.png/500px-The_Weeknd_Cannes_2023.png"),
-            Artist("Bruno Mars", 30, "https://upload.wikimedia.org/wikipedia/commons/thumb/8/8e/Bruno_Mars_2017.jpg/500px-Bruno_Mars_2017.jpg")
+            Artist("Arijit Singh", 58, ""),
+            Artist("Diljit Dosanjh", 32, ""),
+            Artist("Sidhu Moose Wala", 44, ""),
+            Artist("Shreya Ghoshal", 42, ""),
+            Artist("Pritam", 35, ""),
+            Artist("Sonu Nigam", 40, ""),
+            Artist("AP Dhillon", 22, ""),
+            Artist("Badshah", 30, ""),
+            Artist("Jubin Nautiyal", 28, ""),
+            Artist("Neha Kakkar", 25, ""),
+            Artist("Atif Aslam", 35, ""),
+            Artist("Taylor Swift", 45, ""),
+            Artist("Ed Sheeran", 38, ""),
+            Artist("The Weeknd", 34, ""),
+            Artist("Bruno Mars", 30, "")
         )
     }
 
@@ -158,7 +158,8 @@ fun HomeScreen(
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .background(colors.mainBackground),
+            .background(colors.mainBackground)
+            .statusBarsPadding(),
         contentPadding = PaddingValues(bottom = 120.dp)
     ) {
         // App Header with Branding, Notification Bell, and Profile Avatar
@@ -166,7 +167,6 @@ fun HomeScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .statusBarsPadding()
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -842,25 +842,18 @@ fun HomeScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
                             .width(86.dp)
-                            .bouncyClick { 
-                                onArtistSpotlightClick(artist.name, artist.artworkUri)
+                            .bouncyClick {
+                                val resolved = com.example.data.remote.JioSaavnService.getCachedArtistPortrait(artist.name)
+                                onArtistSpotlightClick(artist.name, resolved.ifBlank { artist.artworkUri })
                             }
                             .testTag("artist_${artist.name.lowercase()}")
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(78.dp)
-                                .clip(CircleShape)
-                                .background(colors.elevatedSurface)
-                                .border(1.5.dp, colors.divider, CircleShape)
-                        ) {
-                            AsyncImage(
-                                model = artist.artworkUri,
-                                contentDescription = artist.name,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
+                        com.example.ui.screens.search.ArtistAvatarCircle(
+                            artistName = artist.name,
+                            initialArtwork = artist.artworkUri,
+                            size = 78.dp,
+                            borderColor = colors.divider
+                        )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = artist.name,

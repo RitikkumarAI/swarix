@@ -146,6 +146,10 @@ class MusicPlaybackService : MediaSessionService() {
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     updateNotification()
                 }
+
+                override fun onPlaylistMetadataChanged(mediaMetadata: androidx.media3.common.MediaMetadata) {
+                    updateNotification()
+                }
             })
 
             // Immediately satisfy Android's foreground service contract
@@ -287,12 +291,7 @@ class MusicPlaybackService : MediaSessionService() {
         try {
             playerManager.cachedArtworkBitmap?.let { bitmap ->
                 if (!bitmap.isRecycled) {
-                    val safeIcon = if (bitmap.width > 256 || bitmap.height > 256) {
-                        android.graphics.Bitmap.createScaledBitmap(bitmap, 256, 256, true)
-                    } else {
-                        bitmap
-                    }
-                    builder.setLargeIcon(safeIcon)
+                    builder.setLargeIcon(bitmap)
                 }
             }
         } catch (e: Throwable) {

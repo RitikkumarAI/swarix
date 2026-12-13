@@ -176,7 +176,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val cachedSongs: StateFlow<List<Song>> = combine(allSongs, cachedSongIds) { songs, ids ->
         songs.filter { ids.contains(it.id) || it.isLocal }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val recentlyPlayed: StateFlow<List<Song>> = repository.recentlyPlayed
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -193,7 +194,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 artworkUri = songs.firstOrNull()?.artworkUri ?: ""
             )
         }.take(5)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val friendActivity: StateFlow<List<FriendActivity>> = friendRepository.getFriendActivity()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -396,6 +398,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         viewModelScope.launch {
+            preferences.migrateHeadroomForStabilityIfNeeded()
             val savedEq = preferences.equalizerStateFlow.firstOrNull()
             if (savedEq != null) {
                 _equalizerState.value = savedEq
@@ -563,7 +566,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun refreshUserTasteProfile() {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.Default) {
             if (personalizationEnabled.value) {
                 val p = repository.getUserTasteProfile(
                     allSongs = allSongs.value,
@@ -578,7 +581,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun refreshQualityMetrics() {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.Default) {
             _recommendationMetrics.value = repository.getQualityMetrics(allSongs.value)
         }
     }
@@ -752,13 +755,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
+        if (isFromSearch || sourceOverride == "SEARCH") {
+            // Fresh direct selection from Search: clear stale playlist manual queue so selected song always plays first cleanly
+            playerManager.clearManualQueue()
+        }
+
         // Start playback immediately with the selected song + upcoming manual tracks (0ms click latency)
         val poolSnapshot = (allSongs.value + _onlineSearchResults.value).distinctBy { it.id }
         val sessionHist = playerManager.getSessionHistory()
         val isPersonalized = personalizationEnabled.value
         val activeProfile = if (isPersonalized) _userTasteProfile.value else null
 
-        val immediateQueue = (listOf(song) + upcomingManual).distinctBy { it.id }
+        val freshManual = if (isFromSearch || sourceOverride == "SEARCH") emptyList() else upcomingManual
+        val immediateQueue = (listOf(song) + freshManual).distinctBy { it.id }
         playerManager.playSong(song, immediateQueue)
 
         // Compute hybrid initial recommendations off the Main thread, then enrich online

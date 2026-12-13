@@ -46,6 +46,7 @@ class SwarixPreferences(private val context: Context) {
         val KEY_BAND_LEVELS_CSV = stringPreferencesKey("eq_band_levels_csv")
         val KEY_AUTO_GENRE_EQ = booleanPreferencesKey("eq_auto_genre_enabled")
         val KEY_SOUNDSTAGE_MODE = stringPreferencesKey("soundstage_mode")
+        val KEY_DSP_HEADROOM_MIGRATED_V36 = booleanPreferencesKey("dsp_headroom_migrated_v36")
     }
 
     val userName: Flow<String> = context.dataStore.data.map { prefs ->
@@ -294,7 +295,7 @@ class SwarixPreferences(private val context: Context) {
     }
 
     val equalizerStateFlow: Flow<com.example.core.model.EqualizerState> = context.dataStore.data.map { prefs ->
-        val defaultBands = listOf(6, 5, 3, 2, 1, 2, 4, 6, 8, 9)
+        val defaultBands = listOf(0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
         val csv = prefs[KEY_BAND_LEVELS_CSV]
         val parsedBands = if (!csv.isNullOrBlank()) {
             val parts = csv.split(",").mapNotNull { it.trim().toIntOrNull() }
@@ -303,14 +304,33 @@ class SwarixPreferences(private val context: Context) {
             defaultBands
         }
         com.example.core.model.EqualizerState(
-            isEnabled = prefs[KEY_EQUALIZER_ENABLED] ?: true,
-            presetName = prefs[KEY_SELECTED_PRESET] ?: "8K Ultra Studio Master",
+            isEnabled = prefs[KEY_EQUALIZER_ENABLED] ?: false,
+            presetName = prefs[KEY_SELECTED_PRESET] ?: "Studio Flat",
             bandLevels = parsedBands,
-            bassBoost = prefs[KEY_BASS_BOOST] ?: 80,
-            virtualizer = prefs[KEY_VIRTUALIZER] ?: 60,
+            bassBoost = prefs[KEY_BASS_BOOST] ?: 0,
+            virtualizer = prefs[KEY_VIRTUALIZER] ?: 0,
             isAutoGenreEnabled = prefs[KEY_AUTO_GENRE_EQ] ?: false,
             detectedGenre = "User Locked"
         )
+    }
+
+    /**
+     * One-time upgrade migration so existing installations carrying clipped +9dB/80% BassBoost
+     * or LoudnessEnhancer defaults reset cleanly to flat, non-pumping headroom.
+     */
+    suspend fun migrateHeadroomForStabilityIfNeeded() {
+        context.dataStore.edit { prefs ->
+            if (prefs[KEY_DSP_HEADROOM_MIGRATED_V36] != true) {
+                prefs[KEY_AUDIO_NORMALIZATION] = false
+                prefs[KEY_AUTO_GENRE_EQ] = false
+                prefs[KEY_EQUALIZER_ENABLED] = false
+                prefs[KEY_SELECTED_PRESET] = "Studio Flat"
+                prefs[KEY_BAND_LEVELS_CSV] = "0,0,0,0,0,0,0,0,0,0"
+                prefs[KEY_BASS_BOOST] = 0
+                prefs[KEY_VIRTUALIZER] = 0
+                prefs[KEY_DSP_HEADROOM_MIGRATED_V36] = true
+            }
+        }
     }
 
     suspend fun saveEqualizerState(state: com.example.core.model.EqualizerState) {

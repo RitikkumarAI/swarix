@@ -135,9 +135,25 @@ fun SearchScreen(
     }
 
     var selectedArtistRegion by remember { mutableStateOf<com.example.core.catalog.ArtistRegionCategory?>(null) }
+    var expandAllSingersGrid by remember { mutableStateOf(false) }
 
     val popularArtists = remember(selectedArtistRegion) {
         com.example.core.catalog.ArtistCatalogRegistry.toDomainArtists(selectedArtistRegion)
+    }
+
+    val quickPickSongs = remember(allSongs) {
+        val realHits = allSongs.filter { s ->
+            val t = s.title.lowercase()
+            val a = s.artist.lowercase()
+            !t.contains("lofi") && !t.contains("lo-fi") &&
+                !t.contains("meditation") && !t.contains("zen ") &&
+                !a.contains("native american")
+        }
+        (realHits.ifEmpty { allSongs }).sortedByDescending { it.playCount }.take(8)
+    }
+
+    val exactArtistMatch = remember(searchQuery) {
+        com.example.core.catalog.ArtistCatalogRegistry.findExactOrCloseArtist(searchQuery)
     }
 
     val filteredSongs by produceState(
@@ -309,7 +325,8 @@ fun SearchScreen(
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .background(colors.mainBackground),
+            .background(colors.mainBackground)
+            .statusBarsPadding(),
         contentPadding = PaddingValues(bottom = 120.dp)
     ) {
         // Search Input Bar
@@ -322,8 +339,7 @@ fun SearchScreen(
                 },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
                     .testTag("search_input_field"),
                 placeholder = {
                     Text(
@@ -831,8 +847,8 @@ fun SearchScreen(
                 }
             }
 
-            // Matching Artists Section with Circular Photos & Complete Discography Playlist Card
-            if (matchingArtists.isNotEmpty()) {
+            // Matching Artists Section: show prominently when query targets a singer or Artists tab
+            if (matchingArtists.isNotEmpty() && (exactArtistMatch != null || selectedFilter == "Artists")) {
                 val dominantArtist = matchingArtists.first()
 
                 item {
@@ -866,20 +882,12 @@ fun SearchScreen(
                         Row(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(64.dp)
-                                    .clip(CircleShape)
-                                    .background(colors.surface)
-                                    .border(2.dp, Color(0xFF1ED760), CircleShape)
-                            ) {
-                                AsyncImage(
-                                    model = verifiedArt.ifBlank { "https://upload.wikimedia.org/wikipedia/commons/thumb/b/b7/Arijit_Singh_performance_at_Chandigarh_2025.jpg/500px-Arijit_Singh_performance_at_Chandigarh_2025.jpg" },
-                                    contentDescription = artist.name,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
+                            ArtistAvatarCircle(
+                                artistName = artist.name,
+                                initialArtwork = verifiedArt,
+                                size = 64.dp,
+                                borderColor = colors.primaryAccent
+                            )
                             Spacer(modifier = Modifier.width(14.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
@@ -894,7 +902,7 @@ fun SearchScreen(
                                 Text(
                                     text = "Verified Artist • ${if (artistDiscography.isNotEmpty()) artistDiscography.size else artist.songCount} Songs Catalog",
                                     style = MaterialTheme.typography.bodySmall.copy(
-                                        color = Color(0xFF1ED760)
+                                        color = colors.primaryAccent
                                     )
                                 )
                             }
@@ -910,8 +918,8 @@ fun SearchScreen(
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 8.dp)
                                 .clip(RoundedCornerShape(20.dp)),
-                            color = Color(0xFF0C1F14),
-                            border = androidx.compose.foundation.BorderStroke(1.5.dp, Color(0xFF1ED760).copy(alpha = 0.6f))
+                            color = colors.elevatedSurface,
+                            border = androidx.compose.foundation.BorderStroke(1.2.dp, colors.primaryAccent.copy(alpha = 0.55f))
                         ) {
                             Column(modifier = Modifier.padding(16.dp)) {
                                 Row(
@@ -922,13 +930,13 @@ fun SearchScreen(
                                         modifier = Modifier
                                             .size(56.dp)
                                             .clip(RoundedCornerShape(12.dp))
-                                            .background(Color(0xFF1ED760).copy(alpha = 0.25f)),
+                                            .background(colors.primaryAccent.copy(alpha = 0.20f)),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.PlayArrow,
                                             contentDescription = null,
-                                            tint = Color(0xFF1ED760),
+                                            tint = colors.primaryAccent,
                                             modifier = Modifier.size(32.dp)
                                         )
                                     }
@@ -938,7 +946,7 @@ fun SearchScreen(
                                             text = "This Is ${dominantArtist.name}",
                                             style = MaterialTheme.typography.titleMedium.copy(
                                                 fontWeight = FontWeight.Bold,
-                                                color = Color.White
+                                                color = colors.primaryText
                                             ),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
@@ -946,7 +954,7 @@ fun SearchScreen(
                                         Text(
                                             text = "Complete Discography Playlist (Hit to Classic • ${artistDiscography.size} Tracks)",
                                             style = MaterialTheme.typography.bodySmall.copy(
-                                                color = Color(0xFFE5C07B)
+                                                color = colors.primaryAccent
                                             ),
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis
@@ -963,7 +971,7 @@ fun SearchScreen(
                                             .weight(1f)
                                             .clip(RoundedCornerShape(20.dp))
                                             .clickable { onSongClick(artistDiscography.first(), artistDiscography) },
-                                        color = Color(0xFF1ED760),
+                                        color = colors.primaryAccent,
                                         shape = RoundedCornerShape(20.dp)
                                     ) {
                                         Row(
@@ -974,14 +982,14 @@ fun SearchScreen(
                                             Icon(
                                                 imageVector = Icons.Default.PlayArrow,
                                                 contentDescription = null,
-                                                tint = Color.Black,
+                                                tint = Color(0xFF111317),
                                                 modifier = Modifier.size(18.dp)
                                             )
                                             Spacer(modifier = Modifier.width(6.dp))
                                             Text(
                                                 text = "Play All Songs",
                                                 style = MaterialTheme.typography.labelMedium.copy(
-                                                    color = Color.Black,
+                                                    color = Color(0xFF111317),
                                                     fontWeight = FontWeight.Bold
                                                 )
                                             )
@@ -995,8 +1003,8 @@ fun SearchScreen(
                                                 .clickable {
                                                     onSavePlaylist("This Is ${dominantArtist.name}", artistDiscography)
                                                 },
-                                            color = Color(0xFF132A1C),
-                                            border = androidx.compose.foundation.BorderStroke(1.2.dp, Color(0xFF1ED760).copy(alpha = 0.8f)),
+                                            color = colors.surface,
+                                            border = androidx.compose.foundation.BorderStroke(1.2.dp, colors.primaryAccent.copy(alpha = 0.7f)),
                                             shape = RoundedCornerShape(20.dp)
                                         ) {
                                             Row(
@@ -1007,14 +1015,14 @@ fun SearchScreen(
                                                 Icon(
                                                     imageVector = Icons.Default.PlaylistAdd,
                                                     contentDescription = null,
-                                                    tint = Color(0xFF1ED760),
+                                                    tint = colors.primaryAccent,
                                                     modifier = Modifier.size(18.dp)
                                                 )
                                                 Spacer(modifier = Modifier.width(6.dp))
                                                 Text(
                                                     text = "Save Playlist",
                                                     style = MaterialTheme.typography.labelMedium.copy(
-                                                        color = Color.White,
+                                                        color = colors.primaryText,
                                                         fontWeight = FontWeight.SemiBold
                                                     )
                                                 )
@@ -1284,10 +1292,23 @@ fun SearchScreen(
                             color = colors.primaryText
                         )
                     )
-                    Text(
-                        text = "${popularArtists.size} Artists",
-                        style = MaterialTheme.typography.labelMedium.copy(color = colors.primaryAccent)
-                    )
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { expandAllSingersGrid = !expandAllSingersGrid },
+                        color = colors.primaryAccent.copy(alpha = 0.16f),
+                        shape = RoundedCornerShape(14.dp),
+                        border = androidx.compose.foundation.BorderStroke(0.8.dp, colors.primaryAccent.copy(alpha = 0.45f))
+                    ) {
+                        Text(
+                            text = if (expandAllSingersGrid) "Collapse Grid" else "See All ${popularArtists.size}",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                color = colors.primaryAccent,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                    }
                 }
                 Row(
                     modifier = Modifier
@@ -1319,48 +1340,96 @@ fun SearchScreen(
                 }
             }
 
-            item {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    items(popularArtists, key = { "search_pop_artist_${it.name}" }) { artist ->
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier
-                                .width(80.dp)
-                                .clickable {
-                                    if (onArtistProfileClick != null) {
-                                        onArtistProfileClick(artist.name, artist.artworkUri)
-                                    } else {
-                                        onArtistClick(artist.name)
-                                        searchQuery = artist.name
-                                    }
-                                }
-                        ) {
-                            Box(
+            if (expandAllSingersGrid) {
+                val artistGridRows = popularArtists.chunked(4)
+                items(artistGridRows, key = { row -> "artist_grid_${row.first().name}" }) { row ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        row.forEach { artist ->
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
                                 modifier = Modifier
-                                    .size(72.dp)
-                                    .clip(CircleShape)
-                                    .background(colors.elevatedSurface)
+                                    .weight(1f)
+                                    .clickable {
+                                        val cachedOrInitial = artist.artworkUri.ifBlank {
+                                            com.example.data.remote.JioSaavnService.getCachedArtistPortrait(artist.name)
+                                        }
+                                        if (onArtistProfileClick != null) {
+                                            onArtistProfileClick(artist.name, cachedOrInitial)
+                                        } else {
+                                            onArtistClick(artist.name)
+                                            searchQuery = artist.name
+                                        }
+                                    }
                             ) {
-                                AsyncImage(
-                                    model = artist.artworkUri,
-                                    contentDescription = artist.name,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
+                                ArtistAvatarCircle(
+                                    artistName = artist.name,
+                                    initialArtwork = artist.artworkUri,
+                                    size = 64.dp,
+                                    borderColor = colors.primaryAccent.copy(alpha = 0.45f)
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = artist.name,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Medium,
+                                        color = colors.primaryText
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center
                                 )
                             }
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = artist.name,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = FontWeight.Medium,
-                                    color = colors.primaryText
-                                ),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                        }
+                        repeat(4 - row.size) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            } else {
+                item {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        items(popularArtists, key = { "search_pop_artist_${it.name}" }) { artist ->
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .width(80.dp)
+                                    .clickable {
+                                        val cachedOrInitial = artist.artworkUri.ifBlank {
+                                            com.example.data.remote.JioSaavnService.getCachedArtistPortrait(artist.name)
+                                        }
+                                        if (onArtistProfileClick != null) {
+                                            onArtistProfileClick(artist.name, cachedOrInitial)
+                                        } else {
+                                            onArtistClick(artist.name)
+                                            searchQuery = artist.name
+                                        }
+                                    }
+                            ) {
+                                ArtistAvatarCircle(
+                                    artistName = artist.name,
+                                    initialArtwork = artist.artworkUri,
+                                    size = 72.dp,
+                                    borderColor = colors.primaryAccent.copy(alpha = 0.40f)
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = artist.name,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = FontWeight.Medium,
+                                        color = colors.primaryText
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
@@ -1379,7 +1448,7 @@ fun SearchScreen(
                 )
             }
 
-            items(allSongs.take(5), key = { "quick_pick_${it.id}" }) { song ->
+            items(quickPickSongs, key = { "quick_pick_${it.id}" }) { song ->
                 SongRowItem(
                     song = song,
                     isPlaying = song.id == currentPlayingSong?.id && isPlaying,
@@ -1404,5 +1473,80 @@ fun SearchScreen(
                 }
             }
         )
+    }
+}
+
+/**
+ * Displays a verified real portrait of a singer, dynamically fetching from JioSaavn/Deezer
+ * on demand if not yet cached, and rendering a clean Gold/Obsidian monogram while loading.
+ */
+@Composable
+fun ArtistAvatarCircle(
+    artistName: String,
+    initialArtwork: String,
+    size: androidx.compose.ui.unit.Dp,
+    borderColor: Color
+) {
+    val colors = LocalSwarixColors.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val cleanInitial = remember(artistName, initialArtwork) {
+        if (initialArtwork.isNotBlank() && !initialArtwork.contains("unsplash") && !initialArtwork.contains("wikimedia")) {
+            initialArtwork
+        } else {
+            com.example.data.remote.JioSaavnService.getCachedArtistPortrait(artistName)
+        }
+    }
+    val portraitUrl by produceState(initialValue = cleanInitial, artistName, cleanInitial) {
+        if (cleanInitial.isBlank()) {
+            val resolved = withContext(Dispatchers.IO) {
+                com.example.data.remote.JioSaavnService.resolveArtistPortrait(artistName)
+            }
+            if (resolved.isNotBlank()) {
+                value = resolved
+            }
+        }
+    }
+    val initials = remember(artistName) {
+        val parts = artistName.trim().split(" ").filter { it.isNotBlank() }
+        when {
+            parts.size >= 2 -> "${parts[0].first()}${parts[1].first()}".uppercase()
+            parts.isNotEmpty() -> parts[0].take(2).uppercase()
+            else -> "S"
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(
+                Brush.radialGradient(
+                    listOf(Color(0xFF283040), Color(0xFF141820))
+                )
+            )
+            .border(1.5.dp, borderColor, CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = initials,
+            style = MaterialTheme.typography.titleMedium.copy(
+                color = colors.primaryAccent,
+                fontWeight = FontWeight.Bold
+            )
+        )
+        if (portraitUrl.isNotBlank()) {
+            AsyncImage(
+                model = remember(portraitUrl) {
+                    coil.request.ImageRequest.Builder(context)
+                        .data(portraitUrl)
+                        .size(168, 168)
+                        .crossfade(false)
+                        .build()
+                },
+                contentDescription = artistName,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
     }
 }

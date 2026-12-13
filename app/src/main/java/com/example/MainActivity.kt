@@ -280,7 +280,7 @@ fun SwarixApp(mainViewModel: MainViewModel) {
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
-            if (activeSubScreen == SubScreen.NONE && currentTab != NavItem.SETTINGS && currentTab != NavItem.HOME) {
+            if (activeSubScreen == SubScreen.NONE && currentTab != NavItem.SETTINGS && currentTab != NavItem.HOME && currentTab != NavItem.SEARCH) {
                 FloatingActionButton(
                     onClick = { showVoiceCommandSheet = true },
                     containerColor = colors.primaryAccent,

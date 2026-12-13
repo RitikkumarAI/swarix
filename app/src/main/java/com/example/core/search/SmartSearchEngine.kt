@@ -88,20 +88,31 @@ object SmartSearchEngine {
             var matchType = "TITLE"
 
             val lowerTitle = song.title.lowercase()
+            val cleanBaseTitle = lowerTitle
+                .substringBefore("(from")
+                .substringBefore("[from")
+                .substringBefore(" - from")
+                .substringBefore("(official")
+                .substringBefore("[official")
+                .trim()
             val lowerArtist = song.artist.lowercase()
             val lowerAlbum = song.album.lowercase()
             val lowerGenre = song.genre.lowercase()
             val lowerMood = song.mood.lowercase()
             val phoneticTitle = LyricsSearchEngine.normalizePhonetic(song.title)
+            val phoneticBase = LyricsSearchEngine.normalizePhonetic(cleanBaseTitle)
 
-            // 1. Exact Title Match
+            // 1. Exact Title Match (original hit title prioritized over remixes/covers)
             if (lowerTitle == lowerQuery || phoneticTitle == phoneticQuery) {
-                score += 120.0
+                score += 165.0
+                matchType = "EXACT_TITLE"
+            } else if (cleanBaseTitle == lowerQuery || phoneticBase == phoneticQuery) {
+                score += 145.0
                 matchType = "EXACT_TITLE"
             }
             // 2. Title Starts With Query
             else if (lowerTitle.startsWith(lowerQuery) || phoneticTitle.startsWith(phoneticQuery)) {
-                score += 90.0
+                score += 105.0
                 matchType = "TITLE_PREFIX"
             }
             // 3. Substring in Title
@@ -155,9 +166,32 @@ object SmartSearchEngine {
                 if (score < 60.0) matchType = "LYRICS"
             }
 
-            // Bonus for popularity / favorites
-            if (song.isFavorite) score += 5.0
-            score += (song.playCount.coerceAtMost(20) * 0.5)
+            // 9. Popularity (play_count), Trending Recency, Full-Length & Derivative Filtering
+            if (song.isFavorite) score += 8.0
+            if (song.playCount > 0) {
+                score += (kotlin.math.ln(song.playCount.toDouble() + 1.0) * 16.0).coerceAtMost(135.0)
+            }
+            val yr = song.releaseYear ?: 0
+            score += when {
+                yr >= 2025 -> 32.0
+                yr >= 2023 -> 24.0
+                yr >= 2020 -> 15.0
+                yr >= 2015 -> 8.0
+                else -> 0.0
+            }
+            if (song.durationMs >= 120_000L) {
+                score += 20.0
+            } else if (song.durationMs in 1L..59_999L) {
+                score -= 100.0
+            }
+            val derivativeKeywords = listOf(
+                "lofi", "lo-fi", "slowed", "reverb", "remix", "8d",
+                "karaoke", "instrumental", "ringtone", "cover", "mashup", "sped up", "nightcore"
+            )
+            val isDerivative = derivativeKeywords.any { kw -> lowerTitle.contains(kw) && !lowerQuery.contains(kw) }
+            if (isDerivative) {
+                score -= 95.0
+            }
 
             if (score > 15.0) {
                 scoredResults.add(ScoredSearchResult(song, score, lyricSnippet, matchType))

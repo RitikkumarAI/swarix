@@ -220,6 +220,10 @@ class PlayerManager private constructor(private val context: Context) {
         manualQueueIds.addAll(songIds)
     }
 
+    fun clearManualQueue() {
+        manualQueueIds.clear()
+    }
+
     fun recordSessionTrack(song: Song) {
         synchronized(sessionHistoryList) {
             if (sessionHistoryList.lastOrNull()?.id != song.id) {
@@ -286,6 +290,12 @@ class PlayerManager private constructor(private val context: Context) {
                     val actualDur = exoPlayer.duration
                     if (actualDur > 0L && actualDur != C.TIME_UNSET) {
                         _durationMs.value = actualDur
+                        val cur = _currentSong.value
+                        if (cur != null && (cur.durationMs <= 0L || kotlin.math.abs(cur.durationMs - actualDur) > 2000L)) {
+                            val updatedSong = cur.copy(durationMs = actualDur)
+                            _currentSong.value = updatedSong
+                            _queue.value = _queue.value.map { if (it.id == cur.id) updatedSong else it }
+                        }
                     }
                     if (!isFadingOut && !_isSleepTimerFading.value) {
                         exoPlayer.volume = 1.0f
@@ -454,41 +464,31 @@ class PlayerManager private constructor(private val context: Context) {
                 val result = (loader.execute(request) as? SuccessResult)?.drawable
                 val bitmap = (result as? BitmapDrawable)?.bitmap
                 if (bitmap != null) {
-                    cachedArtworkBitmap = bitmap
-                    // Safe small thumbnail for MediaMetadata to avoid Binder TransactionTooLargeException
-                    val thumb = try {
-                        Bitmap.createScaledBitmap(bitmap, 96, 96, true)
+                    val notificationThumb = try {
+                        Bitmap.createScaledBitmap(bitmap, 192, 192, true)
                     } catch (e: Throwable) {
                         bitmap
                     }
-                    val stream = ByteArrayOutputStream()
-                    thumb.compress(Bitmap.CompressFormat.JPEG, 70, stream)
-                    val bytes = stream.toByteArray()
+                    cachedArtworkBitmap = notificationThumb
+                    val bytes = try {
+                        val thumb = Bitmap.createScaledBitmap(bitmap, 96, 96, true)
+                        val stream = ByteArrayOutputStream()
+                        thumb.compress(Bitmap.CompressFormat.JPEG, 70, stream)
+                        stream.toByteArray()
+                    } catch (e: Throwable) {
+                        null
+                    }
                     withContext(Dispatchers.Main) {
                         if (_currentSong.value?.id == song.id) {
-                            val metadata = MediaMetadata.Builder()
+                            val metadataBuilder = MediaMetadata.Builder()
                                 .setTitle(song.title)
                                 .setArtist(song.artist)
                                 .setAlbumTitle(song.album)
                                 .setArtworkUri(Uri.parse(song.artworkUri))
-                                .setArtworkData(bytes)
-                                .build()
-                            exoPlayer.setPlaylistMetadata(metadata)
-                            try {
-                                val currentItem = exoPlayer.currentMediaItem
-                                if (currentItem != null) {
-                                    val updatedItem = currentItem.buildUpon()
-                                        .setMediaMetadata(metadata)
-                                        .build()
-                                    exoPlayer.replaceMediaItem(exoPlayer.currentMediaItemIndex, updatedItem)
-                                }
-                                val serviceIntent = Intent(context, com.example.playback.service.MusicPlaybackService::class.java).apply {
-                                    action = com.example.playback.service.MusicPlaybackService.ACTION_REFRESH_NOTIFICATION
-                                }
-                                context.startService(serviceIntent)
-                            } catch (e: Exception) {
-                                Log.w("PlayerManager", "Notification refresh after artwork fetch error: ${e.message}")
+                            if (bytes != null) {
+                                metadataBuilder.setArtworkData(bytes)
                             }
+                            exoPlayer.setPlaylistMetadata(metadataBuilder.build())
                         }
                     }
                 }
