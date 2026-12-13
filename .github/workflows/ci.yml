@@ -52,13 +52,22 @@ jobs:
 
       - name: Build Signed Release APK
         run: |
-          gradle assembleRelease --no-daemon --stacktrace > build.log 2>&1 || {
+          build_ok=0
+          for attempt in 1 2; do
+            if gradle assembleRelease --no-daemon --stacktrace > build.log 2>&1; then
+              build_ok=1
+              break
+            fi
+            echo "Attempt $attempt failed, retrying in 10s..."
+            sleep 10
+          done
+          if [ "$build_ok" -ne 1 ]; then
             grep -E '(e: |ERROR|FAILURE:|Exception)' -A 5 -B 1 build.log | head -n 40 | while IFS= read -r line; do
               echo "::error::$line"
             done
             tail -n 30 build.log
             exit 1
-          }
+          fi
 
       - name: Upload Build Failure Report
         if: failure()
