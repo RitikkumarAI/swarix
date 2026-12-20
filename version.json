@@ -1,0 +1,8 @@
+{
+  "versionCode": 29,
+  "versionName": "3.8",
+  "releaseTitle": "SOREX / Swarix v3.8 \u2013 Responsive 120Hz UI, Working Audio Themes & EQ, Zero Ghost Touches & Error-Free Playback",
+  "changelog": "1. Working Audio Themes, EQ Presets & Studio Soundstage: Fixed EqualizerHelper atomic audio effect attachment, re-calibrated headroom so Dolby Atmos / Concert Hall / Bass Heavy / 8K Ultra Studio modes sound rich and distinct, allowed 1-tap preset activation directly from bypassed state, fixed VoiceCommandManager preset names, and wired Studio Soundstage engagement cleanly\n2. Zero Ghost or Automatic Touches: Blocked touch bleed-through across all full-screen SubScreens, raised MiniPlayer & turntable horizontal swipe thresholds with density scaling and touch-slop filtering, and fixed RotaryKnob drag jumps\n3. Smooth UI & Zero ANRs / Lag: Isolated 500ms playback progress ticks from NowPlayingScreen, LyricsScreen, MiniPlayer, and Diagnostics, paused infinite animations when idle/paused, downsampled blurred artwork backdrop, fixed playlist Flow leak, bounded search ranking debounce, and throttled startup portrait warm-up\n4. Eliminated Playback & Background Errors: Fixed _320 -> _160 -> _320 retry loop in PlayerManager, prevented paused startup restore from auto-playing or triggering errors when offline, added curated catalog fallback for Artist Bio, cleaned Downloads UI, and fixed Background Worker hangs/leaks",
+  "apkUrl": "https://github.com/RitikkumarAI/swarix/releases/download/v3.8/swarix.apk",
+  "releasePageUrl": "https://github.com/RitikkumarAI/swarix/releases/tag/v3.8"
+}
