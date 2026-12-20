@@ -20,7 +20,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.StateFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,14 +49,15 @@ fun PlaybackDiagnosticsScreen(
     healthStatus: String,
     recoveryCount: Int,
     currentSong: Song?,
-    currentPosMs: Long,
+    currentPosMs: Long = 0L,
     durationMs: Long,
     isPlaying: Boolean,
     logs: List<PlaybackDiagnosticLogger.DiagnosticEntry>,
     onResetPlayer: () -> Unit,
     onDumpLogs: () -> Unit,
     onBackClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    progressFlow: StateFlow<Long>? = null
 ) {
     val colors = LocalSwarixColors.current
     val dateFormat = remember { SimpleDateFormat("HH:mm:ss.SSS", Locale.US) }
@@ -194,7 +198,8 @@ fun PlaybackDiagnosticsScreen(
                             DiagnosticRow("Artist", currentSong.artist, colors.secondaryText)
                             DiagnosticRow("Album", currentSong.album.ifBlank { "Single" }, colors.secondaryText)
                             DiagnosticRow("Content URI", currentSong.contentUri, colors.mutedText)
-                            DiagnosticRow("Progress / Duration", "${currentPosMs / 1000}s / ${durationMs / 1000}s", colors.primaryAccent)
+                            val livePosMs = progressFlow?.collectAsStateWithLifecycle()?.value ?: currentPosMs
+                            DiagnosticRow("Progress / Duration", "${livePosMs / 1000}s / ${durationMs / 1000}s", colors.primaryAccent)
                         } else {
                             Text(
                                 text = "No active audio track playing.",

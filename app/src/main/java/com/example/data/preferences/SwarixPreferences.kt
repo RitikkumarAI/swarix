@@ -303,9 +303,15 @@ class SwarixPreferences(private val context: Context) {
         } else {
             defaultBands
         }
+        val rawPreset = prefs[KEY_SELECTED_PRESET]
+        val normalizedPreset = if (rawPreset.isNullOrBlank() || rawPreset.equals("Studio Flat", ignoreCase = true)) {
+            "Flat"
+        } else {
+            rawPreset
+        }
         com.example.core.model.EqualizerState(
             isEnabled = prefs[KEY_EQUALIZER_ENABLED] ?: false,
-            presetName = prefs[KEY_SELECTED_PRESET] ?: "Studio Flat",
+            presetName = normalizedPreset,
             bandLevels = parsedBands,
             bassBoost = prefs[KEY_BASS_BOOST] ?: 0,
             virtualizer = prefs[KEY_VIRTUALIZER] ?: 0,
@@ -324,7 +330,7 @@ class SwarixPreferences(private val context: Context) {
                 prefs[KEY_AUDIO_NORMALIZATION] = false
                 prefs[KEY_AUTO_GENRE_EQ] = false
                 prefs[KEY_EQUALIZER_ENABLED] = false
-                prefs[KEY_SELECTED_PRESET] = "Studio Flat"
+                prefs[KEY_SELECTED_PRESET] = "Flat"
                 prefs[KEY_BAND_LEVELS_CSV] = "0,0,0,0,0,0,0,0,0,0"
                 prefs[KEY_BASS_BOOST] = 0
                 prefs[KEY_VIRTUALIZER] = 0

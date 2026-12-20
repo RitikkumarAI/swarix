@@ -38,8 +38,8 @@ class MetadataEnrichmentWorker(
 
     override suspend fun doWork(): Result {
         Log.d(TAG, "Starting background AI metadata enrichment for local audio files...")
+        val batteryMonitor = com.example.core.battery.BatteryMonitor(applicationContext)
         return try {
-            val batteryMonitor = com.example.core.battery.BatteryMonitor(applicationContext)
             if (batteryMonitor.isLowBattery.value || batteryMonitor.isBatterySaverEngaged.value) {
                 Log.d(TAG, "Battery Saver is active (level: ${batteryMonitor.batteryLevel.value}%). Postponing AI metadata enrichment to preserve battery.")
                 return Result.success()
@@ -98,6 +98,8 @@ class MetadataEnrichmentWorker(
         } catch (e: Exception) {
             Log.e(TAG, "Fatal failure in MetadataEnrichmentWorker", e)
             Result.retry()
+        } finally {
+            batteryMonitor.release()
         }
     }
 

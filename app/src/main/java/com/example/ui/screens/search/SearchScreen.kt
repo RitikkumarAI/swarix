@@ -53,6 +53,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -192,6 +193,7 @@ fun SearchScreen(
         value = if (q.isEmpty()) {
             emptyList()
         } else {
+            delay(100L)
             withContext(Dispatchers.Default) {
                 val allRegistered = com.example.core.catalog.ArtistCatalogRegistry.findMatchingArtists(q)
                 val combined = (onlineResults + allSongs).distinctBy { it.id }
@@ -256,6 +258,7 @@ fun SearchScreen(
         value = if (searchQuery.isBlank()) {
             emptyList()
         } else {
+            delay(180L)
             withContext(Dispatchers.Default) {
                 val pool = (onlineResults + allSongs).distinctBy { it.id }
                 com.example.core.search.SmartSearchEngine.rankSongsForQuery(searchQuery, pool, limit = 100)

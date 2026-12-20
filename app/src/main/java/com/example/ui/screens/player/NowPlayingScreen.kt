@@ -1,12 +1,16 @@
 package com.example.ui.screens.player
 
 import android.content.Intent
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode as AnimRepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.request.ImageRequest
+import kotlinx.coroutines.flow.StateFlow
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -124,7 +128,7 @@ import com.example.ui.theme.LocalSwarixColors
 fun NowPlayingScreen(
     song: Song?,
     isPlaying: Boolean,
-    progressMs: Long,
+    progressMs: Long = 0L,
     durationMs: Long,
     isShuffle: Boolean,
     repeatMode: RepeatMode,
@@ -160,14 +164,13 @@ fun NowPlayingScreen(
     onDislikeSong: ((Song) -> Unit)? = null,
     selectedSoundstageMode: String = "24-bit 96kHz Lossless",
     onSoundstageModeSelected: ((String) -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    progressFlow: StateFlow<Long>? = null
 ) {
     if (song == null) return
     val context = LocalContext.current
     val colors = LocalSwarixColors.current
 
-    var isSeeking by remember { mutableStateOf(false) }
-    var seekPosition by remember { mutableFloatStateOf(0f) }
     var showMenu by remember { mutableStateOf(false) }
     var showDevicePicker by remember { mutableStateOf(false) }
     var showSleepTimer by remember { mutableStateOf(false) }
@@ -286,27 +289,16 @@ fun NowPlayingScreen(
         volumeHideTrigger++
     }
 
-    val infiniteTransition = rememberInfiniteTransition(label = "vinyl_spin")
-    val rotation by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(12000, easing = LinearEasing),
-            repeatMode = AnimRepeatMode.Restart
-        ),
-        label = "vinyl_rotation"
-    )
-
-    val currentMs = if (isSeeking) seekPosition.toLong() else progressMs
-    val totalMs = if (durationMs > 0) durationMs else song.durationMs.coerceAtLeast(1L)
-    val sliderValue = (currentMs.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
-
-    fun formatTime(ms: Long): String {
-        val totalSec = (ms / 1000).coerceAtLeast(0)
-        val m = totalSec / 60
-        val s = totalSec % 60
-        return "%d:%02d".format(m, s)
+    val rotationAnim = remember(song.id) { Animatable(0f) }
+    LaunchedEffect(isPlaying, song.id) {
+        while (isPlaying) {
+            rotationAnim.animateTo(
+                targetValue = rotationAnim.value + 360f,
+                animationSpec = tween(durationMillis = 12000, easing = LinearEasing)
+            )
+        }
     }
+    val rotation = rotationAnim.value
 
     val vinylScale by androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (isPlaying) 1.02f else 0.96f,
@@ -331,32 +323,26 @@ fun NowPlayingScreen(
         syncedPreviewLines = result.first
     }
 
-    val activeLyric = remember(progressMs, syncedPreviewLines) {
-        if (syncedPreviewLines.isEmpty()) null
-        else syncedPreviewLines.lastOrNull { progressMs >= it.timeMs } ?: syncedPreviewLines.firstOrNull()
-    }
-    val nextLyrics = remember(activeLyric, syncedPreviewLines) {
-        if (activeLyric == null) emptyList()
-        else {
-            val idx = syncedPreviewLines.indexOf(activeLyric)
-            syncedPreviewLines.drop(idx + 1).take(2)
-        }
-    }
-
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(Color(0xFF050505))
     ) {
-        // 1. Dynamic Blurred Album Artwork Layer for Glassmorphism (Throttled during battery saver)
+        // 1. Dynamic Blurred Album Artwork Layer (downsampled 96x96 to eliminate GPU overdraw lag)
         if (song.artworkUri.isNotBlank()) {
             AsyncImage(
-                model = song.artworkUri,
+                model = remember(song.artworkUri) {
+                    ImageRequest.Builder(context)
+                        .data(song.artworkUri)
+                        .size(96, 96)
+                        .crossfade(false)
+                        .build()
+                },
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
-                    .blur(if (isBatterySaverEngaged) 8.dp else 50.dp)
+                    .blur(if (isBatterySaverEngaged) 8.dp else 24.dp)
                     .graphicsLayer {
                         alpha = if (isBatterySaverEngaged) 0.15f else 0.35f
                         scaleX = 1.25f
@@ -585,7 +571,7 @@ fun NowPlayingScreen(
                     Canvas(
                         modifier = Modifier
                             .fillMaxSize()
-                            .rotate(if (isPlaying) rotation else 0f)
+                            .rotate(rotation)
                     ) {
                         val center = Offset(size.width / 2f, size.height / 2f)
                         val maxRadius = size.minDimension / 2f
@@ -606,7 +592,7 @@ fun NowPlayingScreen(
                         modifier = Modifier
                             .size(170.dp)
                             .clip(CircleShape)
-                            .rotate(if (isPlaying) rotation else 0f)
+                            .rotate(rotation)
                             .background(colors.elevatedSurface),
                         contentAlignment = Alignment.Center
                     ) {
@@ -916,48 +902,15 @@ fun NowPlayingScreen(
                             .testTag("visual_waveform_component")
                     )
 
-                    // Progress Slider
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Slider(
-                            value = sliderValue,
-                            onValueChange = {
-                                isSeeking = true
-                                seekPosition = it * totalMs
-                            },
-                            onValueChangeFinished = {
-                                onSeek(seekPosition.toLong())
-                                isSeeking = false
-                            },
-                            colors = SliderDefaults.colors(
-                                thumbColor = colors.primaryAccent,
-                                activeTrackColor = colors.primaryAccent,
-                                inactiveTrackColor = Color.White.copy(alpha = 0.22f)
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("now_playing_slider")
-                        )
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = formatTime(currentMs),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    color = Color.White.copy(alpha = 0.75f),
-                                    fontWeight = FontWeight.Medium
-                                )
-                            )
-                            Text(
-                                text = formatTime(totalMs),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    color = Color.White.copy(alpha = 0.75f),
-                                    fontWeight = FontWeight.Medium
-                                )
-                            )
-                        }
-                    }
+                    // Progress Slider (isolated StateFlow collector so 500ms ticks don't recompose entire screen)
+                    NowPlayingProgressSection(
+                        progressFlow = progressFlow,
+                        fallbackProgressMs = progressMs,
+                        durationMs = durationMs,
+                        songDurationMs = song.durationMs,
+                        accentColor = colors.primaryAccent,
+                        onSeek = onSeek
+                    )
 
                     // Playback Controls
                     Row(
@@ -1517,6 +1470,7 @@ fun NowPlayingScreen(
                             // Dynamic Soundstage Engagement Action Button
                             ElevatedButton(
                                 onClick = {
+                                    onSoundstageModeSelected?.invoke(testQualityMode)
                                     isTestingAudio = true
                                 },
                                 modifier = Modifier.fillMaxWidth(),
@@ -1632,45 +1586,12 @@ fun NowPlayingScreen(
                                     }
                                 }
 
-                                if (activeLyric != null) {
-                                    Text(
-                                        text = "♪ ${activeLyric.text}",
-                                        style = MaterialTheme.typography.bodyLarge.copy(
-                                            fontWeight = FontWeight.ExtraBold,
-                                            color = Color(0xFF1ED760), // Active line glows in Parrot Green
-                                            fontSize = 18.sp,
-                                            lineHeight = 24.sp
-                                        )
-                                    )
-                                    nextLyrics.forEach { nextLine ->
-                                        Text(
-                                            text = nextLine.text,
-                                            style = MaterialTheme.typography.bodyMedium.copy(
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = Color(0xFFF5F5F7).copy(alpha = 0.85f), // Next lines in Soft White
-                                                fontSize = 15.sp,
-                                                lineHeight = 20.sp
-                                            )
-                                        )
-                                    }
-                                } else {
-                                    Text(
-                                        text = "♪ Loading lyrics for ${song.title}...",
-                                        style = MaterialTheme.typography.bodyLarge.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color(0xFFE5C07B),
-                                            fontSize = 16.sp
-                                        )
-                                    )
-                                    Text(
-                                        text = "♪ Tap to open interactive full-screen karaoke mode",
-                                        style = MaterialTheme.typography.bodyMedium.copy(
-                                            fontWeight = FontWeight.Medium,
-                                            color = Color.White.copy(alpha = 0.70f),
-                                            fontSize = 13.sp
-                                        )
-                                    )
-                                }
+                                NowPlayingLiveLyricsLines(
+                                    songTitle = song.title,
+                                    syncedPreviewLines = syncedPreviewLines,
+                                    progressFlow = progressFlow,
+                                    fallbackProgressMs = progressMs
+                                )
                             }
                         }
                     }
@@ -1737,4 +1658,132 @@ fun NowPlayingScreen(
             )
         }
     }
+}
+
+@Composable
+private fun NowPlayingProgressSection(
+    progressFlow: StateFlow<Long>?,
+    fallbackProgressMs: Long,
+    durationMs: Long,
+    songDurationMs: Long,
+    accentColor: Color,
+    onSeek: (Long) -> Unit
+) {
+    val liveProgressMs = progressFlow?.collectAsStateWithLifecycle()?.value ?: fallbackProgressMs
+    var isSeeking by remember { mutableStateOf(false) }
+    var seekPosition by remember { mutableFloatStateOf(0f) }
+
+    val currentMs = if (isSeeking) seekPosition.toLong() else liveProgressMs
+    val totalMs = if (durationMs > 0) durationMs else songDurationMs.coerceAtLeast(1L)
+    val sliderValue = (currentMs.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Slider(
+            value = sliderValue,
+            onValueChange = {
+                isSeeking = true
+                seekPosition = it * totalMs
+            },
+            onValueChangeFinished = {
+                onSeek(seekPosition.toLong())
+                isSeeking = false
+            },
+            colors = SliderDefaults.colors(
+                thumbColor = accentColor,
+                activeTrackColor = accentColor,
+                inactiveTrackColor = Color.White.copy(alpha = 0.22f)
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("now_playing_slider")
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = formatPlaybackTime(currentMs),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    color = Color.White.copy(alpha = 0.75f),
+                    fontWeight = FontWeight.Medium
+                )
+            )
+            Text(
+                text = formatPlaybackTime(totalMs),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    color = Color.White.copy(alpha = 0.75f),
+                    fontWeight = FontWeight.Medium
+                )
+            )
+        }
+    }
+}
+
+@Composable
+private fun NowPlayingLiveLyricsLines(
+    songTitle: String,
+    syncedPreviewLines: List<com.example.ui.screens.lyrics.SynchronizedLyricLine>,
+    progressFlow: StateFlow<Long>?,
+    fallbackProgressMs: Long
+) {
+    val liveProgressMs = progressFlow?.collectAsStateWithLifecycle()?.value ?: fallbackProgressMs
+    val activeLyric = remember(liveProgressMs, syncedPreviewLines) {
+        if (syncedPreviewLines.isEmpty()) null
+        else syncedPreviewLines.lastOrNull { liveProgressMs >= it.timeMs } ?: syncedPreviewLines.firstOrNull()
+    }
+    val nextLyrics = remember(activeLyric, syncedPreviewLines) {
+        if (activeLyric == null) emptyList()
+        else {
+            val idx = syncedPreviewLines.indexOf(activeLyric)
+            syncedPreviewLines.drop(idx + 1).take(2)
+        }
+    }
+
+    if (activeLyric != null) {
+        Text(
+            text = "♪ ${activeLyric.text}",
+            style = MaterialTheme.typography.bodyLarge.copy(
+                fontWeight = FontWeight.ExtraBold,
+                color = Color(0xFF1ED760),
+                fontSize = 18.sp,
+                lineHeight = 24.sp
+            )
+        )
+        nextLyrics.forEach { nextLine ->
+            Text(
+                text = nextLine.text,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFFF5F5F7).copy(alpha = 0.85f),
+                    fontSize = 15.sp,
+                    lineHeight = 20.sp
+                )
+            )
+        }
+    } else {
+        Text(
+            text = "♪ Loading lyrics for $songTitle...",
+            style = MaterialTheme.typography.bodyLarge.copy(
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFFE5C07B),
+                fontSize = 16.sp
+            )
+        )
+        Text(
+            text = "♪ Tap to open interactive full-screen karaoke mode",
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontWeight = FontWeight.Medium,
+                color = Color.White.copy(alpha = 0.70f),
+                fontSize = 13.sp
+            )
+        )
+    }
+}
+
+private fun formatPlaybackTime(ms: Long): String {
+    val totalSec = (ms / 1000).coerceAtLeast(0)
+    val m = totalSec / 60
+    val s = totalSec % 60
+    return "%d:%02d".format(m, s)
 }

@@ -405,10 +405,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val savedEq = preferences.equalizerStateFlow.firstOrNull()
             if (savedEq != null) {
                 _equalizerState.value = savedEq
-                playerManager.setDspEnabled(savedEq.isEnabled)
-                playerManager.equalizerHelper.set10BandLevels(savedEq.bandLevels)
-                playerManager.equalizerHelper.setBassBoost(savedEq.bassBoost)
-                playerManager.equalizerHelper.setVirtualizer(savedEq.virtualizer)
+                playerManager.applyEqualizerState(
+                    enabled = savedEq.isEnabled,
+                    bandLevels = savedEq.bandLevels,
+                    bassBoost = savedEq.bassBoost,
+                    virtualizer = savedEq.virtualizer
+                )
             }
         }
 
@@ -678,9 +680,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _activeSubScreen.value = SubScreen.NONE
     }
 
+    private var playlistLoadJob: kotlinx.coroutines.Job? = null
+
     fun openPlaylist(playlist: Playlist) {
         _selectedPlaylist.value = playlist
-        viewModelScope.launch {
+        playlistLoadJob?.cancel()
+        playlistLoadJob = viewModelScope.launch {
             repository.getSongsForPlaylist(playlist.id).collect { songs ->
                 _playlistSongs.value = songs.ifEmpty { allSongs.value.take(6) }
             }
@@ -828,11 +833,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleDsp(): Boolean {
-        val newState = !_equalizerState.value.isEnabled
-        val updated = _equalizerState.value.copy(
-            isEnabled = newState,
-            isAutoGenreEnabled = false
-        )
+        val current = _equalizerState.value
+        val newState = !current.isEnabled
+        val isZeroedFlat = current.bandLevels.all { it == 0 } &&
+            current.bassBoost == 0 &&
+            current.virtualizer == 0
+        val updated = if (newState && isZeroedFlat) {
+            val master = EqualizerPresets.PRESETS["8K Ultra Studio Master"]
+            if (master != null) {
+                current.copy(
+                    isEnabled = true,
+                    presetName = master.name,
+                    bandLevels = master.bandLevels,
+                    bassBoost = master.bassBoost,
+                    virtualizer = master.virtualizer,
+                    isAutoGenreEnabled = false
+                )
+            } else {
+                current.copy(isEnabled = true, isAutoGenreEnabled = false)
+            }
+        } else {
+            current.copy(isEnabled = newState, isAutoGenreEnabled = false)
+        }
         updateEqualizer(updated)
         return newState
     }
@@ -930,8 +952,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setKaraokeMode(enabled: Boolean) {
         playerManager.setKaraokeMode(enabled)
         if (!enabled) {
+            val eq = _equalizerState.value
             // Restore the user's persisted EQ bands rather than resetting to flat zero
-            playerManager.equalizerHelper.set10BandLevels(_equalizerState.value.bandLevels)
+            playerManager.applyEqualizerState(eq.isEnabled, eq.bandLevels, eq.bassBoost, eq.virtualizer)
         }
     }
     val isAudioNormalizationEnabled: StateFlow<Boolean> = playerManager.isAudioNormalizationEnabled
@@ -979,10 +1002,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateEqualizer(newState: EqualizerState) {
         _equalizerState.value = newState
-        playerManager.setDspEnabled(newState.isEnabled)
-        playerManager.equalizerHelper.set10BandLevels(newState.bandLevels)
-        playerManager.equalizerHelper.setBassBoost(newState.bassBoost)
-        playerManager.equalizerHelper.setVirtualizer(newState.virtualizer)
+        playerManager.applyEqualizerState(
+            enabled = newState.isEnabled,
+            bandLevels = newState.bandLevels,
+            bassBoost = newState.bassBoost,
+            virtualizer = newState.virtualizer
+        )
 
         viewModelScope.launch {
             preferences.saveEqualizerState(newState)
@@ -993,15 +1018,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             preferences.setSoundstageMode(mode)
         }
+        val flatPreset = EqualizerPresets.PRESETS["Flat"]
+        val resetToCleanFlat = { enabled: Boolean ->
+            updateEqualizer(
+                _equalizerState.value.copy(
+                    isEnabled = enabled,
+                    presetName = flatPreset?.name ?: "Flat",
+                    bandLevels = flatPreset?.bandLevels ?: List(10) { 0 },
+                    bassBoost = 0,
+                    virtualizer = 0,
+                    isAutoGenreEnabled = false
+                )
+            )
+        }
         when {
             mode.contains("128", ignoreCase = true) -> {
                 setAudioQuality("Standard (128 kbps)")
+                resetToCleanFlat(false)
             }
             mode.contains("320", ignoreCase = true) -> {
                 setAudioQuality("4K Premium Master (320 kbps)")
+                resetToCleanFlat(false)
             }
             mode.contains("24-bit", ignoreCase = true) || mode.contains("Lossless", ignoreCase = true) -> {
                 setAudioQuality("8K Ultra Studio Master (Lossless Hi-Res)")
+                resetToCleanFlat(false)
             }
             mode.contains("Dolby Atmos", ignoreCase = true) -> {
                 EqualizerPresets.PRESETS["Dolby Atmos Spatial"]?.let { preset ->
@@ -1046,12 +1087,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             mode.contains("Bypass", ignoreCase = true) -> {
-                updateEqualizer(
-                    _equalizerState.value.copy(
-                        isEnabled = false,
-                        isAutoGenreEnabled = false
-                    )
-                )
+                resetToCleanFlat(false)
             }
         }
     }
@@ -1063,7 +1099,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setAudioQuality(quality: String) {
-        playerManager.setPreferredAudioQuality(quality)
+        playerManager.setPreferredAudioQuality(quality, reloadActiveStream = true)
         viewModelScope.launch {
             preferences.setAudioQuality(quality)
         }
@@ -1376,7 +1412,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         when (item.resultType) {
             "Equalizer" -> {
-                val preset = EqualizerPresets.PRESETS[item.param] ?: EqualizerPresets.PRESETS["Bass Boost"]
+                val preset = EqualizerPresets.resolvePreset(item.param) ?: EqualizerPresets.PRESETS["Bass Heavy"]
                 if (preset != null) {
                     val updated = equalizerState.value.copy(
                         isEnabled = true,

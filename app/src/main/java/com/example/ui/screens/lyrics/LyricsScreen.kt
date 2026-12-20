@@ -67,6 +67,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.StateFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -98,13 +100,14 @@ import kotlinx.coroutines.withContext
 @Composable
 fun LyricsScreen(
     song: Song?,
-    progressMs: Long,
+    progressMs: Long = 0L,
     durationMs: Long,
     onBackClick: () -> Unit,
     onOpenQueue: () -> Unit,
     onSeek: (Long) -> Unit = {},
     onToggleKaraoke: ((Boolean) -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    progressFlow: StateFlow<Long>? = null
 ) {
     if (song == null) return
     val context = LocalContext.current
@@ -306,50 +309,7 @@ fun LyricsScreen(
         isLoading = false
     }
 
-    // Determine current active lyric line based on actual progressMs and timing offset nudge
-    val adjustedProgress = (progressMs + timingOffsetMs).coerceAtLeast(0L)
-    val activeLineIndex = remember(adjustedProgress, syncedLines) {
-        if (syncedLines.isEmpty()) -1
-        else {
-            var index = -1
-            for (i in syncedLines.indices) {
-                if (adjustedProgress >= syncedLines[i].timeMs) {
-                    index = i
-                } else {
-                    break
-                }
-            }
-            index
-        }
-    }
-
     val listState = rememberLazyListState()
-
-    // Smoothly scroll to keep active lyric line centered
-    LaunchedEffect(activeLineIndex) {
-        if (activeLineIndex in syncedLines.indices && !listState.isScrollInProgress) {
-            val layoutInfo = listState.layoutInfo
-            val viewportHeight = layoutInfo.viewportSize.height
-            val firstItem = layoutInfo.visibleItemsInfo.firstOrNull()
-            val itemHeight = firstItem?.size ?: 150 
-            
-            // Calculate scroll to center the item
-            val targetScroll = (activeLineIndex - 2).coerceAtLeast(0)
-            listState.animateScrollToItem(targetScroll)
-        }
-    }
-
-    // Karaoke acoustic bar pulse animation
-    val infiniteTransition = rememberInfiniteTransition(label = "karaoke_pulse")
-    val pulseAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.70f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(900, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulse_alpha"
-    )
 
     Column(
         modifier = modifier
@@ -761,133 +721,194 @@ fun LyricsScreen(
                     }
                 }
             } else {
-                // Synchronized Karaoke-style Scrolling List
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 24.dp),
-                    contentPadding = PaddingValues(top = 40.dp, bottom = 140.dp),
-                    verticalArrangement = Arrangement.spacedBy(22.dp)
-                ) {
-                    itemsIndexed(syncedLines) { index, lyricLine ->
-                        val isCurrent = index == activeLineIndex
-                        val isPast = index < activeLineIndex
+                // Synchronized Karaoke-style Scrolling List (collects progressFlow in isolation)
+                LyricsSynchronizedList(
+                    syncedLines = syncedLines,
+                    timingOffsetMs = timingOffsetMs,
+                    progressFlow = progressFlow,
+                    fallbackProgressMs = progressMs,
+                    listState = listState,
+                    fontScale = fontScale,
+                    isStorySelectionMode = isStorySelectionMode,
+                    selectedLyricIndices = selectedLyricIndices,
+                    onUpdateStorySelection = { selectedLyricIndices = it },
+                    onSeek = onSeek
+                )
+            }
+        }
+    }
+}
 
-                        // Intra-line progress ratio for smooth karaoke-style text fade
-                        val lineDuration = (lyricLine.endTimeMs - lyricLine.timeMs).coerceAtLeast(100L)
-                        val lineElapsed = (progressMs - lyricLine.timeMs).coerceAtLeast(0L)
-                        val lineProgress = if (isCurrent) {
-                            (lineElapsed.toFloat() / lineDuration.toFloat()).coerceIn(0f, 1f)
-                        } else if (isPast) {
-                            1f
-                        } else {
-                            0f
+@Composable
+private fun LyricsSynchronizedList(
+    syncedLines: List<SynchronizedLyricLine>,
+    timingOffsetMs: Long,
+    progressFlow: StateFlow<Long>?,
+    fallbackProgressMs: Long,
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    fontScale: Float,
+    isStorySelectionMode: Boolean,
+    selectedLyricIndices: Set<Int>,
+    onUpdateStorySelection: (Set<Int>) -> Unit,
+    onSeek: (Long) -> Unit
+) {
+    val colors = LocalSwarixColors.current
+    val liveProgressMs = progressFlow?.collectAsStateWithLifecycle()?.value ?: fallbackProgressMs
+    val adjustedProgress = (liveProgressMs + timingOffsetMs).coerceAtLeast(0L)
+    val activeLineIndex = remember(adjustedProgress, syncedLines) {
+        if (syncedLines.isEmpty()) -1
+        else {
+            var index = -1
+            for (i in syncedLines.indices) {
+                if (adjustedProgress >= syncedLines[i].timeMs) {
+                    index = i
+                } else {
+                    break
+                }
+            }
+            index
+        }
+    }
+
+    LaunchedEffect(activeLineIndex) {
+        if (activeLineIndex in syncedLines.indices && !listState.isScrollInProgress) {
+            val targetScroll = (activeLineIndex - 2).coerceAtLeast(0)
+            listState.animateScrollToItem(targetScroll)
+        }
+    }
+
+    val infiniteTransition = rememberInfiniteTransition(label = "karaoke_pulse")
+    val pulseAlpha by infiniteTransition.animateFloat(
+        initialValue = 0.70f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(900, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "pulse_alpha"
+    )
+
+    LazyColumn(
+        state = listState,
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 24.dp),
+        contentPadding = PaddingValues(top = 40.dp, bottom = 140.dp),
+        verticalArrangement = Arrangement.spacedBy(22.dp)
+    ) {
+        itemsIndexed(syncedLines) { index, lyricLine ->
+            val isCurrent = index == activeLineIndex
+            val isPast = index < activeLineIndex
+
+            // Intra-line progress ratio for smooth karaoke-style text fade
+            val lineDuration = (lyricLine.endTimeMs - lyricLine.timeMs).coerceAtLeast(100L)
+            val lineElapsed = (adjustedProgress - lyricLine.timeMs).coerceAtLeast(0L)
+            val lineProgress = if (isCurrent) {
+                (lineElapsed.toFloat() / lineDuration.toFloat()).coerceIn(0f, 1f)
+            } else if (isPast) {
+                1f
+            } else {
+                0f
+            }
+
+            // Animated scale for current line pop
+            val animatedScale by animateFloatAsState(
+                targetValue = if (isCurrent) 1.04f else 0.98f,
+                animationSpec = spring(
+                    dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy,
+                    stiffness = androidx.compose.animation.core.Spring.StiffnessLow
+                ),
+                label = "lyric_scale_$index"
+            )
+
+            // Subtle Karaoke sweep gradient brush
+            val karaokeBrush = if (isCurrent) {
+                val sweepStop = lineProgress
+                val fadeMargin = 0.08f
+                Brush.horizontalGradient(
+                    colorStops = arrayOf(
+                        0.0f to colors.primaryAccent,
+                        (sweepStop - fadeMargin).coerceAtLeast(0f) to colors.primaryAccent,
+                        (sweepStop + fadeMargin).coerceAtMost(1f) to colors.primaryText.copy(alpha = 0.52f),
+                        1.0f to colors.primaryText.copy(alpha = 0.52f)
+                    )
+                )
+            } else {
+                null
+            }
+
+            val isSelectedForStory = isStorySelectionMode && selectedLyricIndices.contains(index)
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        scaleX = animatedScale
+                        scaleY = animatedScale
+                    }
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(
+                        when {
+                            isSelectedForStory -> colors.primaryAccent.copy(alpha = 0.25f)
+                            isCurrent -> colors.elevatedSurface.copy(alpha = 0.65f)
+                            else -> Color.Transparent
                         }
-
-                        // Animated scale for current line pop
-                        val animatedScale by animateFloatAsState(
-                            targetValue = if (isCurrent) 1.04f else 0.98f,
-                            animationSpec = spring(
-                                dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy,
-                                stiffness = androidx.compose.animation.core.Spring.StiffnessLow
-                            ),
-                            label = "lyric_scale_$index"
-                        )
-
-                        // Subtle Karaoke sweep gradient brush:
-                        // The sung portion transitions smoothly into glowing champagne gold/primary text,
-                        // while the upcoming portion remains softly faded.
-                        val karaokeBrush = if (isCurrent) {
-                            val sweepStop = lineProgress
-                            val fadeMargin = 0.08f
-                            Brush.horizontalGradient(
-                                colorStops = arrayOf(
-                                    0.0f to colors.primaryAccent,
-                                    (sweepStop - fadeMargin).coerceAtLeast(0f) to colors.primaryAccent,
-                                    (sweepStop + fadeMargin).coerceAtMost(1f) to colors.primaryText.copy(alpha = 0.52f),
-                                    1.0f to colors.primaryText.copy(alpha = 0.52f)
-                                )
-                            )
+                    )
+                    .then(
+                        if (isSelectedForStory) Modifier.border(1.dp, colors.primaryAccent, RoundedCornerShape(12.dp))
+                        else Modifier
+                    )
+                    .clickable {
+                        if (isStorySelectionMode) {
+                            val next = selectedLyricIndices.toMutableSet()
+                            if (next.contains(index)) next.remove(index)
+                            else if (next.size < 4) next.add(index)
+                            onUpdateStorySelection(next)
                         } else {
-                            null
-                        }
-
-                        val isSelectedForStory = isStorySelectionMode && selectedLyricIndices.contains(index)
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .graphicsLayer {
-                                    scaleX = animatedScale
-                                    scaleY = animatedScale
-                                }
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(
-                                    when {
-                                        isSelectedForStory -> colors.primaryAccent.copy(alpha = 0.25f)
-                                        isCurrent -> colors.elevatedSurface.copy(alpha = 0.65f)
-                                        else -> Color.Transparent
-                                    }
-                                )
-                                .then(
-                                    if (isSelectedForStory) Modifier.border(1.dp, colors.primaryAccent, RoundedCornerShape(12.dp))
-                                    else Modifier
-                                )
-                                .clickable {
-                                    if (isStorySelectionMode) {
-                                        val next = selectedLyricIndices.toMutableSet()
-                                        if (next.contains(index)) next.remove(index)
-                                        else if (next.size < 4) next.add(index)
-                                        selectedLyricIndices = next
-                                    } else {
-                                        onSeek(lyricLine.timeMs)
-                                    }
-                                }
-                                .padding(horizontal = 12.dp, vertical = 8.dp)
-                                .testTag(if (isCurrent) "active_lyric_line" else "lyric_line_$index"),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            // Leading acoustic resonance pulse indicator for the active line
-                            if (isCurrent) {
-                                Box(
-                                    modifier = Modifier
-                                        .width(4.dp)
-                                        .height((24 * fontScale).dp)
-                                        .clip(RoundedCornerShape(2.dp))
-                                        .background(colors.primaryAccent.copy(alpha = pulseAlpha))
-                                )
-                                Spacer(modifier = Modifier.width(12.dp))
-                            }
-
-                            // Lyric Text with subtle karaoke-style fade effect
-                            Text(
-                                text = lyricLine.text,
-                                style = if (isCurrent && karaokeBrush != null) {
-                                    TextStyle(
-                                        brush = karaokeBrush,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = (24 * fontScale).sp,
-                                        lineHeight = (32 * fontScale).sp,
-                                        letterSpacing = 0.2.sp
-                                    )
-                                } else {
-                                    MaterialTheme.typography.headlineMedium.copy(
-                                        fontWeight = if (isPast) FontWeight.Medium else FontWeight.Normal,
-                                        fontSize = (22 * fontScale).sp,
-                                        lineHeight = (30 * fontScale).sp,
-                                        color = if (isPast) {
-                                            colors.mutedText.copy(alpha = 0.68f)
-                                        } else {
-                                            colors.mutedText.copy(alpha = 0.36f)
-                                        }
-                                    )
-                                },
-                                modifier = Modifier.weight(1f)
-                            )
+                            onSeek(lyricLine.timeMs)
                         }
                     }
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .testTag(if (isCurrent) "active_lyric_line" else "lyric_line_$index"),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // Leading acoustic resonance pulse indicator for the active line
+                if (isCurrent) {
+                    Box(
+                        modifier = Modifier
+                            .width(4.dp)
+                            .height((24 * fontScale).dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(colors.primaryAccent.copy(alpha = pulseAlpha))
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
                 }
+
+                // Lyric Text with subtle karaoke-style fade effect
+                Text(
+                    text = lyricLine.text,
+                    style = if (isCurrent && karaokeBrush != null) {
+                        TextStyle(
+                            brush = karaokeBrush,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = (24 * fontScale).sp,
+                            lineHeight = (32 * fontScale).sp,
+                            letterSpacing = 0.2.sp
+                        )
+                    } else {
+                        MaterialTheme.typography.headlineMedium.copy(
+                            fontWeight = if (isPast) FontWeight.Medium else FontWeight.Normal,
+                            fontSize = (22 * fontScale).sp,
+                            lineHeight = (30 * fontScale).sp,
+                            color = if (isPast) {
+                                colors.mutedText.copy(alpha = 0.68f)
+                            } else {
+                                colors.mutedText.copy(alpha = 0.36f)
+                            }
+                        )
+                    },
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
     }

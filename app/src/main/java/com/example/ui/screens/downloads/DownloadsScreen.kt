@@ -71,22 +71,7 @@ fun DownloadsScreen(
     var selectedTab by remember { mutableStateOf("Songs") }
     val tabs = listOf("Songs", "Albums", "Playlists")
 
-    val downloading = remember {
-        listOf(
-            DownloadingItem(
-                "Chill Vibes",
-                "12 / 50 songs • 45%",
-                0.45f,
-                "https://images.unsplash.com/photo-1518495973542-4542c06a5843?w=500&auto=format&fit=crop&q=80"
-            ),
-            DownloadingItem(
-                "Romance Hits",
-                "8 / 40 songs • 20%",
-                0.20f,
-                "https://images.unsplash.com/photo-1516589178581-6cd7833ae3b2?w=500&auto=format&fit=crop&q=80"
-            )
-        )
-    }
+    val downloading = remember { emptyList<DownloadingItem>() }
 
     Column(
         modifier = modifier
@@ -157,82 +142,79 @@ fun DownloadsScreen(
             contentPadding = PaddingValues(top = 10.dp, bottom = 80.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Downloading Section
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Downloading (${downloading.size})",
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            color = colors.primaryText
+            // Active Downloads Section (shown only when real downloads are queued)
+            if (downloading.isNotEmpty()) {
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Downloading (${downloading.size})",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                color = colors.primaryText
+                            )
                         )
-                    )
-                    TextButton(onClick = {}) {
-                        Text("Pause All", color = colors.primaryAccent)
                     }
                 }
-            }
 
-            items(downloading) { item ->
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp)),
-                    color = colors.elevatedSurface
-                ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(46.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(colors.surface)
-                            ) {
-                                AsyncImage(
-                                    model = item.artworkUri,
-                                    contentDescription = item.title,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = item.title,
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = colors.primaryText
+                items(downloading) { item ->
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp)),
+                        color = colors.elevatedSurface
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(46.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(colors.surface)
+                                ) {
+                                    AsyncImage(
+                                        model = item.artworkUri,
+                                        contentDescription = item.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
                                     )
-                                )
-                                Text(
-                                    text = item.progressDesc,
-                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                        color = colors.secondaryText
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = item.title,
+                                        style = MaterialTheme.typography.titleMedium.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = colors.primaryText
+                                        )
                                     )
-                                )
-                            }
-                            IconButton(onClick = {}) {
+                                    Text(
+                                        text = item.progressDesc,
+                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                            color = colors.secondaryText
+                                        )
+                                    )
+                                }
                                 Icon(
                                     imageVector = Icons.Default.Pause,
                                     contentDescription = "Pause",
                                     tint = colors.primaryAccent
                                 )
                             }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            LinearProgressIndicator(
+                                progress = { item.progress },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(4.dp)
+                                    .clip(RoundedCornerShape(2.dp)),
+                                color = colors.primaryAccent,
+                                trackColor = colors.divider
+                            )
                         }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        LinearProgressIndicator(
-                            progress = { item.progress },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(4.dp)
-                                .clip(RoundedCornerShape(2.dp)),
-                            color = colors.primaryAccent,
-                            trackColor = colors.divider
-                        )
                     }
                 }
             }
@@ -307,7 +289,7 @@ fun DownloadsScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "${song.artist} • 3.8 MB",
+                                text = "${song.artist} • Offline Cached",
                                 style = MaterialTheme.typography.bodyMedium.copy(
                                     color = colors.secondaryText
                                 ),

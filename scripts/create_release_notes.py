@@ -3,7 +3,7 @@ import os
 
 def main():
     os.makedirs("dist", exist_ok=True)
-    notes = """## 🎵 SOREX / Swarix Music Player v3.7 (Zero-ANR Fix, HD Singer Portraits, Exact Track Audio Match & Bit-Clean Volume)
+    notes = """## 🎵 SOREX / Swarix Music Player v3.8 (Responsive UI, Working Audio Themes & EQ, Zero Ghost Touches & Error-Free Playback)
 
 Developed & Maintained by **[Ritik Kumar](https://ritikkumarai.vercel.app/)**
 
@@ -13,25 +13,25 @@ Developed & Maintained by **[Ritik Kumar](https://ritikkumarai.vercel.app/)**
 
 | Platform | Download Link | File Type | Description |
 | :--- | :--- | :--- | :--- |
-| 📱 **Android** | [**swarix.apk**](https://github.com/RitikkumarAI/swarix/releases/download/v3.7/swarix.apk) | `.apk` | Official installable production APK |
-| 💻 **Mac (macOS)** | [**swarix.dmg**](https://github.com/RitikkumarAI/swarix/releases/download/v3.7/swarix.dmg) | `.dmg` | Native Apple macOS Disk Image (Swarix.app + Drag-to-Applications) |
-| 🖥️ **Windows** | [**swarix.exe**](https://github.com/RitikkumarAI/swarix/releases/download/v3.7/swarix.exe) | `.exe` | Self-extracting Windows installer |
-| 🍏 **iOS (iPhone/iPad)** | [**swarix-ios.mobileconfig**](https://github.com/RitikkumarAI/swarix/releases/download/v3.7/swarix-ios.mobileconfig) | `.mobileconfig` | Apple WebClip configuration profile |
-| 📦 **Mac Archive** | [**Swarix-for-Mac.zip**](https://github.com/RitikkumarAI/swarix/releases/download/v3.7/Swarix-for-Mac.zip) | `.zip` | Portable Mac bundle with Swarix.app |
-| 📦 **Windows Archive** | [**Swarix-for-Windows.zip**](https://github.com/RitikkumarAI/swarix/releases/download/v3.7/Swarix-for-Windows.zip) | `.zip` | Portable Windows bundle |
+| 📱 **Android** | [**swarix.apk**](https://github.com/RitikkumarAI/swarix/releases/download/v3.8/swarix.apk) | `.apk` | Official installable production APK |
+| 💻 **Mac (macOS)** | [**swarix.dmg**](https://github.com/RitikkumarAI/swarix/releases/download/v3.8/swarix.dmg) | `.dmg` | Native Apple macOS Disk Image (Swarix.app + Drag-to-Applications) |
+| 🖥️ **Windows** | [**swarix.exe**](https://github.com/RitikkumarAI/swarix/releases/download/v3.8/swarix.exe) | `.exe` | Self-extracting Windows installer |
+| 🍏 **iOS (iPhone/iPad)** | [**swarix-ios.mobileconfig**](https://github.com/RitikkumarAI/swarix/releases/download/v3.8/swarix-ios.mobileconfig) | `.mobileconfig` | Apple WebClip configuration profile |
+| 📦 **Mac Archive** | [**Swarix-for-Mac.zip**](https://github.com/RitikkumarAI/swarix/releases/download/v3.8/Swarix-for-Mac.zip) | `.zip` | Portable Mac bundle with Swarix.app |
+| 📦 **Windows Archive** | [**Swarix-for-Windows.zip**](https://github.com/RitikkumarAI/swarix/releases/download/v3.8/Swarix-for-Windows.zip) | `.zip` | Portable Windows bundle |
 | 🌐 **Web Player (Any OS)** | [**Open Web Player**](https://ritikkumarai.github.io/swarix/) | Web / PWA | Instant browser playback & PWA |
 
 ---
 
-### ✨ What's New in v3.7:
-1. 🛡️ **True Zero-ANR ("Swarix isn't responding" Fixed)**:
-   - Removed blocking `MusicPlaybackService` startup from `MainActivity.onCreate()`, offloaded `FrameMetrics` logging onto a dedicated background `HandlerThread`, throttled notification updates, prevented `AiMetadataCacheDataStore` from running `seedInitialCacheIfEmpty` repeatedly on `Dispatchers.Main`, and bounded Room metadata enrichment churn.
-2. 🎯 **Exact Displayed Song = Exact Playing Audio**:
-   - Eliminated blind fallback track masking in `JioSaavnService.resolveSingleItunesTrackToJioSaavn`, forced `exoPlayer.shuffleModeEnabled = false` so `PlayerManager`'s queue index and ExoPlayer timeline never desynchronize, and matched `mediaId` strictly in `onMediaItemTransition`.
-3. 🖼️ **Crystal-Clear HD Singer Portraits Everywhere**:
-   - Upgraded portrait fetching to `1000x1000` (Deezer XL) and `500x500` (JioSaavn HD) with `512px` Coil rendering across Home **Artist Spotlight**, **Popular Singers Directory**, and **Artist Profile** (eliminating movie poster thumbnails in Artist Spotlight).
-4. 🔊 **Bit-Clean Steady Volume (Root-Cause Hardware + AudioFocus Fix)**:
-   - Stopped instantiating native `Equalizer`/`BassBoost`/`Virtualizer`/`LoudnessEnhancer` objects on Android's `AudioMixer` when DSP/Normalizer are OFF (so hardware offload plays cleanly without HAL DRC limiter pumping), and moved AudioFocus handling to `AudioFocusManager` so notification pings never trigger 20% volume duck-and-swell waves.
+### ✨ What's New in v3.8:
+1. 🎛️ **Working Audio Themes, EQ Presets & Studio Soundstage**:
+   - Fixed `EqualizerHelper` atomic DSP attachment across audio session lifecycles, recalibrated anti-clipping headroom so presets (`Dolby Atmos Spatial`, `Concert Hall Live`, `8K Ultra Studio Master`, `Bass Heavy`, `Pure Vocals`, `EDM Party`, `Jazz`) deliver rich audible tonal shaping, made all Equalizer preset chips 1-tap clickable directly from bypassed mode, and synced all 7 Studio Soundstage carousel cards cleanly.
+2. 👆 **Eliminated Ghost & Accidental Touches**:
+   - Added pointer-event barriers blocking background tab bleed-through whenever any SubScreen (`Now Playing`, `Equalizer`, `Lyrics`, `Queue`, etc.) is open, replaced raw-pixel swipe triggers on `MiniPlayer` & vinyl stage with density-scaled touch-slop filtering so scrolling never skips/changes volume by accident, and fixed `RotaryKnob` drag jump bugs.
+3. ⚡ **Lag-Free Smooth Rendering & Zero ANRs**:
+   - Isolated 500ms playback progress ticks inside lightweight child composables (`MiniPlayerProgressBar`, `NowPlayingProgressSection`, `NowPlayingLiveLyricsLines`, `LyricsSynchronizedList`), paused idle/paused infinite transitions, downsampled `NowPlayingScreen` backdrop blur, fixed `openPlaylist` Room Flow leak, debounced Search ranking, and throttled startup portrait pre-fetching.
+4. 🛡️ **Error-Free Playback & Background Workers**:
+   - Eliminated the `_320 -> _160 -> _320` bitrate retry loop in `PlayerManager`, prevented paused cold-start track restores from auto-playing or throwing error storms when offline, added curated catalog biography fallback in `ArtistViewModel`, cleaned stale static mock downloads in `DownloadsScreen`, and fixed `ProactiveCachingWorker` / `MetadataEnrichmentWorker` / `RoomToFirestoreSyncWorker`.
 """
     with open("dist/RELEASE_NOTES.md", "w") as f:
         f.write(notes)

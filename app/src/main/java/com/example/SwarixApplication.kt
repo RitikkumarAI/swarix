@@ -47,11 +47,14 @@ class SwarixApplication : Application(), ImageLoaderFactory {
         setupGlobalCrashHandler()
         com.example.data.remote.JioSaavnService.initPortraitCache(this)
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            kotlinx.coroutines.delay(1500L)
             listOf(
                 "Arijit Singh", "Sonu Nigam", "Udit Narayan", "Kumar Sanu",
                 "KK", "Shreya Ghoshal", "Atif Aslam", "Diljit Dosanjh",
                 "Karan Aujla", "Sidhu Moose Wala", "AP Dhillon", "Yo Yo Honey Singh"
-            ).forEach { artist ->
+            ).filter { artist ->
+                com.example.data.remote.JioSaavnService.getCachedArtistPortrait(artist).isBlank()
+            }.take(4).forEach { artist ->
                 try {
                     com.example.data.remote.JioSaavnService.resolveArtistPortrait(artist)
                 } catch (_: Throwable) {}

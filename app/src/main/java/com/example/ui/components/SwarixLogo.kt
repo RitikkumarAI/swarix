@@ -55,17 +55,6 @@ fun SwarixLogoMark(
     val accentColor = tint ?: colors.primaryAccent
     val secondaryColor = colors.primaryText
 
-    val infiniteTransition = rememberInfiniteTransition(label = "swarix_logo_glow")
-    val glowPulse by infiniteTransition.animateFloat(
-        initialValue = 0.85f,
-        targetValue = 1.15f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2200, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "glow_pulse"
-    )
-
     Box(
         modifier = modifier
             .size(size)
@@ -73,6 +62,16 @@ fun SwarixLogoMark(
         contentAlignment = Alignment.Center
     ) {
         if (enableGlow) {
+            val infiniteTransition = rememberInfiniteTransition(label = "swarix_logo_glow")
+            val glowPulse by infiniteTransition.animateFloat(
+                initialValue = 0.85f,
+                targetValue = 1.15f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(2200, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse
+                ),
+                label = "glow_pulse"
+            )
             Box(
                 modifier = Modifier
                     .size(size * 1.35f)

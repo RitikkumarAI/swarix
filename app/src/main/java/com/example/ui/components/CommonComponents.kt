@@ -58,9 +58,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,8 +77,14 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.StateFlow
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -433,22 +441,26 @@ fun MiniPlayer(
     song: Song?,
     nextSong: Song?, // Add nextSong
     isPlaying: Boolean,
-    progressMs: Long,
+    progressMs: Long = 0L,
     durationMs: Long,
     onPlayPauseClick: () -> Unit,
     onNextClick: () -> Unit,
     onPreviousClick: () -> Unit = {},
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    progressFlow: StateFlow<Long>? = null
 ) {
     if (song == null) return
     val colors = LocalSwarixColors.current
     val view = LocalView.current
-    val progress = if (durationMs > 0) (progressMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
-    
-    var showPreview by remember { mutableStateOf(false) }
+    val density = LocalDensity.current
+    val viewConfig = LocalViewConfiguration.current
+    val latestNextClick by rememberUpdatedState(onNextClick)
+    val latestPrevClick by rememberUpdatedState(onPreviousClick)
+    val swipeThresholdPx = with(density) { maxOf(viewConfig.touchSlop * 2.5f, 72.dp.toPx()) }
+
+    val showPreview by remember { mutableStateOf(false) }
     var totalDragX by remember { mutableFloatStateOf(0f) }
-    var hasTriggeredSwipe by remember { mutableStateOf(false) }
 
     val isDark = colors.mainBackground.luminance() < 0.5f
     val miniPlayerShape = RoundedCornerShape(22.dp)
@@ -506,38 +518,28 @@ fun MiniPlayer(
                 .padding(horizontal = 12.dp, vertical = 6.dp)
                 .clip(miniPlayerShape)
                 .border(width = 1.dp, brush = miniPlayerBorder, shape = miniPlayerShape)
-                .pointerInput(Unit) {
-                    detectDragGestures(
+                .pointerInput(swipeThresholdPx) {
+                    detectHorizontalDragGestures(
                         onDragStart = { _ ->
                             totalDragX = 0f
-                            hasTriggeredSwipe = false
                         },
                         onDragEnd = {
+                            if (totalDragX <= -swipeThresholdPx) {
+                                HapticFeedbackHelper.triggerToggle(view)
+                                latestNextClick()
+                            } else if (totalDragX >= swipeThresholdPx) {
+                                HapticFeedbackHelper.triggerToggle(view)
+                                latestPrevClick()
+                            }
                             totalDragX = 0f
-                            hasTriggeredSwipe = false
                         },
                         onDragCancel = {
                             totalDragX = 0f
-                            hasTriggeredSwipe = false
                         },
-                        onDrag = { change, dragAmount ->
-                            change.consume()
-                            if (dragAmount.y < -15) {
-                                showPreview = true
-                            } else if (dragAmount.y > 15) {
-                                showPreview = false
-                            }
-                            totalDragX += dragAmount.x
-                            if (!hasTriggeredSwipe) {
-                                if (totalDragX < -45f) {
-                                    hasTriggeredSwipe = true
-                                    HapticFeedbackHelper.triggerToggle(view)
-                                    onNextClick()
-                                } else if (totalDragX > 45f) {
-                                    hasTriggeredSwipe = true
-                                    HapticFeedbackHelper.triggerToggle(view)
-                                    onPreviousClick()
-                                }
+                        onHorizontalDrag = { change, dragAmount ->
+                            totalDragX += dragAmount
+                            if (abs(totalDragX) > viewConfig.touchSlop) {
+                                change.consume()
                             }
                         }
                     )
@@ -700,19 +702,40 @@ fun MiniPlayer(
                         }
                     }
 
-                    // Fine progress bar
-                    LinearProgressIndicator(
-                        progress = { progress },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(2.5.dp),
-                        color = colors.primaryAccent,
-                        trackColor = Color.White.copy(alpha = 0.08f)
+                    // Fine progress bar (isolated StateFlow collector so 500ms ticks don't recompose MiniPlayer)
+                    MiniPlayerProgressBar(
+                        progressFlow = progressFlow,
+                        fallbackProgressMs = progressMs,
+                        durationMs = durationMs,
+                        accentColor = colors.primaryAccent
                     )
                 }
             }
         }
     }
+}
+
+@Composable
+private fun MiniPlayerProgressBar(
+    progressFlow: StateFlow<Long>?,
+    fallbackProgressMs: Long,
+    durationMs: Long,
+    accentColor: Color
+) {
+    val activePosMs = if (progressFlow != null) {
+        progressFlow.collectAsStateWithLifecycle().value
+    } else {
+        fallbackProgressMs
+    }
+    val progress = if (durationMs > 0) (activePosMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+    LinearProgressIndicator(
+        progress = { progress },
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(2.5.dp),
+        color = accentColor,
+        trackColor = Color.White.copy(alpha = 0.08f)
+    )
 }
 
 @Composable
@@ -913,9 +936,8 @@ fun RotaryKnob(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalSwarixColors.current
-    var currentAngle by remember(value) {
-        mutableFloatStateOf((value.toFloat() / 100f) * 270f - 135f)
-    }
+    val latestValue by rememberUpdatedState(value)
+    val latestOnValueChange by rememberUpdatedState(onValueChange)
 
     Column(
         modifier = modifier,
@@ -925,12 +947,22 @@ fun RotaryKnob(
             modifier = Modifier
                 .size(76.dp)
                 .pointerInput(Unit) {
-                    detectDragGestures { change, dragAmount ->
-                        change.consume()
-                        val delta = -dragAmount.y * 0.8f + dragAmount.x * 0.4f
-                        val newValue = (value + delta.toInt()).coerceIn(0, 100)
-                        onValueChange(newValue)
-                    }
+                    var dragStartValue = 0
+                    var cumulativeDelta = 0f
+                    detectDragGestures(
+                        onDragStart = {
+                            dragStartValue = latestValue
+                            cumulativeDelta = 0f
+                        },
+                        onDrag = { change, dragAmount ->
+                            change.consume()
+                            cumulativeDelta += (-dragAmount.y * 0.45f + dragAmount.x * 0.25f)
+                            val newValue = (dragStartValue + cumulativeDelta.roundToInt()).coerceIn(0, 100)
+                            if (newValue != latestValue) {
+                                latestOnValueChange(newValue)
+                            }
+                        }
+                    )
                 },
             contentAlignment = Alignment.Center
         ) {

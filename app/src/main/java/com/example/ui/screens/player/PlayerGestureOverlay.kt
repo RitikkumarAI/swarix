@@ -14,7 +14,9 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.composed
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -109,95 +111,58 @@ fun Modifier.playerSwipeGestures(
     onVolumeAdjust: (newVolume: Int, maxVolume: Int) -> Unit,
     onHorizontalDragOffset: (Float) -> Unit = {},
     onSkipDirectionHint: (SkipDirection?) -> Unit = {},
-    thresholdDp: Float = 60f
-): Modifier = pointerInput(Unit) {
-    val thresholdPx = thresholdDp * density
-    val volumeStepPx = 22f * density
+    thresholdDp: Float = 72f
+): Modifier = composed {
+    val latestSkipNext by rememberUpdatedState(onSkipNext)
+    val latestSkipPrevious by rememberUpdatedState(onSkipPrevious)
+    val latestVolumeAdjust by rememberUpdatedState(onVolumeAdjust)
+    val latestDragOffset by rememberUpdatedState(onHorizontalDragOffset)
+    val latestDirectionHint by rememberUpdatedState(onSkipDirectionHint)
+    val viewConfig = LocalViewConfiguration.current
 
-    var totalDragX = 0f
-    var totalDragY = 0f
-    var accumulatedVolumeY = 0f
-    var isDirectionLocked = false
-    var isHorizontal = false
+    pointerInput(thresholdDp) {
+        val thresholdPx = maxOf(thresholdDp * density, viewConfig.touchSlop * 2.5f)
+        var totalDragX = 0f
 
-    detectDragGestures(
-        onDragStart = {
-            totalDragX = 0f
-            totalDragY = 0f
-            accumulatedVolumeY = 0f
-            isDirectionLocked = false
-            isHorizontal = false
-            onHorizontalDragOffset(0f)
-            onSkipDirectionHint(null)
-        },
-        onDrag = { change, dragAmount ->
-            change.consume()
-            totalDragX += dragAmount.x
-            totalDragY += dragAmount.y
-
-            if (!isDirectionLocked) {
-                val absX = abs(totalDragX)
-                val absY = abs(totalDragY)
-                if (absX > 16f || absY > 16f) {
-                    isDirectionLocked = true
-                    isHorizontal = absX > absY * 1.15f
+        detectHorizontalDragGestures(
+            onDragStart = {
+                totalDragX = 0f
+                latestDragOffset(0f)
+                latestDirectionHint(null)
+            },
+            onHorizontalDrag = { change, dragAmount ->
+                totalDragX += dragAmount
+                if (abs(totalDragX) > viewConfig.touchSlop) {
+                    change.consume()
                 }
-            }
+                val dampedOffset = totalDragX * 0.35f
+                latestDragOffset(dampedOffset.coerceIn(-80f * density, 80f * density))
 
-            if (isDirectionLocked) {
-                if (isHorizontal) {
-                    // Damped drag offset for turntable physical feedback
-                    val dampedOffset = totalDragX * 0.35f
-                    onHorizontalDragOffset(dampedOffset.coerceIn(-80f * density, 80f * density))
-
-                    // Update live hint
-                    if (totalDragX < -thresholdPx * 0.5f) {
-                        onSkipDirectionHint(SkipDirection.NEXT)
-                    } else if (totalDragX > thresholdPx * 0.5f) {
-                        onSkipDirectionHint(SkipDirection.PREVIOUS)
-                    } else {
-                        onSkipDirectionHint(null)
-                    }
+                if (totalDragX <= -thresholdPx * 0.55f) {
+                    latestDirectionHint(SkipDirection.NEXT)
+                } else if (totalDragX >= thresholdPx * 0.55f) {
+                    latestDirectionHint(SkipDirection.PREVIOUS)
                 } else {
-                    // Vertical drag for volume adjustment
-                    // In Android screen coords: drag up is negative Y (increase volume), drag down is positive Y (decrease volume)
-                    accumulatedVolumeY += dragAmount.y
-                    if (accumulatedVolumeY <= -volumeStepPx) {
-                        val steps = (abs(accumulatedVolumeY) / volumeStepPx).toInt().coerceAtLeast(1)
-                        accumulatedVolumeY += steps * volumeStepPx
-                        onVolumeAdjust(1 * steps, 0) // handled by controller
-                    } else if (accumulatedVolumeY >= volumeStepPx) {
-                        val steps = (accumulatedVolumeY / volumeStepPx).toInt().coerceAtLeast(1)
-                        accumulatedVolumeY -= steps * volumeStepPx
-                        onVolumeAdjust(-1 * steps, 0)
-                    }
+                    latestDirectionHint(null)
                 }
-            }
-        },
-        onDragEnd = {
-            if (isDirectionLocked && isHorizontal) {
+            },
+            onDragEnd = {
                 if (totalDragX <= -thresholdPx) {
-                    onSkipNext()
+                    latestSkipNext()
                 } else if (totalDragX >= thresholdPx) {
-                    onSkipPrevious()
+                    latestSkipPrevious()
                 }
+                latestDragOffset(0f)
+                latestDirectionHint(null)
+                totalDragX = 0f
+            },
+            onDragCancel = {
+                latestDragOffset(0f)
+                latestDirectionHint(null)
+                totalDragX = 0f
             }
-            onHorizontalDragOffset(0f)
-            onSkipDirectionHint(null)
-            totalDragX = 0f
-            totalDragY = 0f
-            accumulatedVolumeY = 0f
-            isDirectionLocked = false
-        },
-        onDragCancel = {
-            onHorizontalDragOffset(0f)
-            onSkipDirectionHint(null)
-            totalDragX = 0f
-            totalDragY = 0f
-            accumulatedVolumeY = 0f
-            isDirectionLocked = false
-        }
-    )
+        )
+    }
 }
 
 /**

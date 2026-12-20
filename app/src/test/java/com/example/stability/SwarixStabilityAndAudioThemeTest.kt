@@ -1,0 +1,246 @@
+package com.example.stability
+
+import android.app.Application
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import com.example.core.equalizer.EqualizerPresets
+import com.example.core.model.EqualizerState
+import com.example.core.model.Song
+import com.example.playback.EqualizerHelper
+import com.example.playback.PlayerManager
+import com.example.speech.VoiceCommandManager
+import com.example.speech.VoiceCommandResult
+import com.example.ui.MainViewModel
+import com.example.ui.screens.artist.ArtistViewModel
+import com.example.ui.screens.artist.BiographyUiState
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
+class SwarixStabilityAndAudioThemeTest {
+
+    private lateinit var context: Context
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+    }
+
+    @Test
+    fun `all audio presets and legacy voice aliases resolve to valid 10-band curves`() {
+        val expectedKeys = listOf(
+            "8K Ultra Studio Master",
+            "Dolby Atmos Spatial",
+            "Concert Hall Live",
+            "Bass Heavy",
+            "Pure Vocals",
+            "EDM Party",
+            "Acoustic",
+            "Rock",
+            "Treble Boost",
+            "Pop",
+            "Classical",
+            "Jazz",
+            "Hip Hop",
+            "Flat"
+        )
+        expectedKeys.forEach { key ->
+            val preset = EqualizerPresets.resolvePreset(key)
+            assertNotNull("Expected preset '$key' to resolve", preset)
+            assertEquals("Preset '$key' must have 10 frequency bands", 10, preset!!.bandLevels.size)
+        }
+
+        assertEquals("Flat", EqualizerPresets.resolvePreset("Studio Flat")?.name)
+        assertEquals("Bass Heavy", EqualizerPresets.resolvePreset("Bass Boost")?.name)
+        assertEquals("Pure Vocals", EqualizerPresets.resolvePreset("Vocal")?.name)
+        assertEquals("EDM Party", EqualizerPresets.resolvePreset("Electronic")?.name)
+    }
+
+    @Test
+    fun `voice equalizer commands resolve to canonical presets and enable dsp`() {
+        val voiceManager = VoiceCommandManager(context)
+        val initialOff = EqualizerState(isEnabled = false, presetName = "Flat", bandLevels = List(10) { 0 })
+
+        val spokenQueries = listOf(
+            "boost bass" to "Bass Heavy",
+            "vocal boost" to "Pure Vocals",
+            "electronic mode" to "EDM Party",
+            "jazz mode" to "Jazz",
+            "acoustic preset" to "Acoustic",
+            "rock preset" to "Rock",
+            "classical preset" to "Classical",
+            "reset equalizer" to "Flat"
+        )
+
+        spokenQueries.forEach { (spoken, expectedPreset) ->
+            var captured: VoiceCommandResult? = null
+            voiceManager.processSpokenCommand(spoken, initialOff) { captured = it }
+            assertTrue("Expected Equalizer result for '$spoken'", captured is VoiceCommandResult.Equalizer)
+            val eqResult = captured as VoiceCommandResult.Equalizer
+            assertTrue("Voice command '$spoken' should enable DSP", eqResult.updatedState.isEnabled)
+            assertEquals(expectedPreset, eqResult.updatedState.presetName)
+            assertNotNull(
+                "Preset '$expectedPreset' must exist in PRESETS",
+                EqualizerPresets.PRESETS[eqResult.updatedState.presetName]
+            )
+        }
+    }
+
+    @Test
+    fun `equalizer helper applies state atomically even after initially bypassed session`() {
+        val helper = EqualizerHelper(context)
+        helper.applyState(enabled = false, levels = List(10) { 0 }, bassBoostPercent = 0, virtualizerPercent = 0)
+        helper.initSession(audioSessionId = 42)
+
+        assertFalse(helper.isDspEngineEnabled())
+
+        val dolby = EqualizerPresets.PRESETS["Dolby Atmos Spatial"]!!
+        helper.applyState(
+            enabled = true,
+            levels = dolby.bandLevels,
+            bassBoostPercent = dolby.bassBoost,
+            virtualizerPercent = dolby.virtualizer
+        )
+
+        assertTrue(helper.isDspEngineEnabled())
+        assertEquals(dolby.bandLevels, helper.getCachedLevels())
+        assertEquals(dolby.bassBoost, helper.getCachedBassBoost())
+        assertEquals(dolby.virtualizer, helper.getCachedVirtualizer())
+
+        helper.release()
+    }
+
+    @Test
+    fun `player manager paused restore blocks auto-resume on error and bitrate step-down never loops`() {
+        val playerManager = PlayerManager.getInstance(context)
+        playerManager.stopAndClear()
+
+        val remoteSong = Song(
+            id = "saavn_err_test_1",
+            title = "Broken Test Track",
+            artist = "Test Artist",
+            album = "Test Album",
+            durationMs = 200_000L,
+            contentUri = "https://aac.saavncdn.com/123/test_320.mp4",
+            isLocal = false
+        )
+
+        playerManager.restoreLastPlayedSong(remoteSong, listOf(remoteSong))
+        assertFalse("Restored paused song must not mark playback as playing", playerManager.isPlaying.value)
+        assertFalse("Restored paused song must never auto-resume on startup error", playerManager.isAutoResumeAllowedOnError())
+
+        // Verify strict quality step-down and that toMediaItem honors fallback suffix override instead of looping back to 320
+        playerManager.setPreferredAudioQuality("8K Ultra Studio Master (Lossless Hi-Res)")
+        assertEquals("_160.mp4", playerManager.nextFallbackQualitySuffix("_320.mp4"))
+        assertEquals("_96.mp4", playerManager.nextFallbackQualitySuffix("_160.mp4"))
+        assertNull(playerManager.nextFallbackQualitySuffix("_96.mp4"))
+
+        val stepDownUri = playerManager.toMediaItem(remoteSong, qualitySuffixOverride = "_160.mp4")
+            .localConfiguration?.uri.toString()
+        assertTrue("Fallback suffix override must yield _160.mp4 without reverting to _320.mp4", stepDownUri.endsWith("_160.mp4"))
+
+        val stepDown96Uri = playerManager.toMediaItem(remoteSong, qualitySuffixOverride = "_96.mp4")
+            .localConfiguration?.uri.toString()
+        assertTrue("Second fallback must yield _96.mp4", stepDown96Uri.endsWith("_96.mp4"))
+
+        playerManager.stopAndClear()
+    }
+
+    @Test
+    fun `soundstage modes and toggleDsp apply all audio themes end to end on MainViewModel`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val vm = MainViewModel(app)
+
+        vm.selectSoundstageMode("Dolby Atmos 3D Spatial")
+        assertTrue("Dolby Atmos must enable DSP", vm.equalizerState.value.isEnabled)
+        assertEquals("Dolby Atmos Spatial", vm.equalizerState.value.presetName)
+        assertEquals(100, vm.equalizerState.value.virtualizer)
+        assertTrue("PlayerManager DSP must sync to enabled", vm.isDspEnabled.value)
+
+        vm.selectSoundstageMode("Concert Live Arena DSP")
+        assertTrue("Concert Live must enable DSP", vm.equalizerState.value.isEnabled)
+        assertEquals("Concert Hall Live", vm.equalizerState.value.presetName)
+
+        vm.selectSoundstageMode("8K Ultra Studio DSP")
+        assertTrue("8K Ultra Studio must enable DSP", vm.equalizerState.value.isEnabled)
+        assertEquals("8K Ultra Studio Master", vm.equalizerState.value.presetName)
+
+        // Switching back to 24-bit Lossless cleanly exits Dolby/Concert DSP back to Flat
+        vm.selectSoundstageMode("24-bit 96kHz Lossless")
+        assertFalse("24-bit Lossless reference mode resets spatial DSP", vm.equalizerState.value.isEnabled)
+        assertEquals("Flat", vm.equalizerState.value.presetName)
+        assertEquals(0, vm.equalizerState.value.virtualizer)
+
+        vm.selectSoundstageMode("128 kbps Data Saver")
+        assertEquals("Standard (128 kbps)", vm.playerManager.preferredAudioQuality.value)
+        assertEquals("Flat", vm.equalizerState.value.presetName)
+
+        // Toggling DSP ON from zeroed Flat activates audible 8K Ultra Studio Master instead of flat 0dB silence
+        val dspNow = vm.toggleDsp()
+        assertTrue("toggleDsp should activate DSP", dspNow)
+        assertEquals("8K Ultra Studio Master", vm.equalizerState.value.presetName)
+        assertTrue("Activated bands should be non-zero", vm.equalizerState.value.bandLevels.any { it != 0 })
+
+        // Direct DAC Bypass disables DSP cleanly
+        vm.selectSoundstageMode("Direct DAC Pure Bypass")
+        assertFalse("Direct DAC Pure Bypass disables DSP", vm.equalizerState.value.isEnabled)
+        assertFalse("PlayerManager DSP must be bypassed", vm.isDspEnabled.value)
+
+        // Karaoke mode restore keeps user EQ preset instead of wiping it to flat
+        val edm = EqualizerPresets.PRESETS["EDM Party"]!!
+        vm.updateEqualizer(
+            EqualizerState(
+                isEnabled = true,
+                presetName = edm.name,
+                bandLevels = edm.bandLevels,
+                bassBoost = edm.bassBoost,
+                virtualizer = edm.virtualizer
+            )
+        )
+        vm.setKaraokeMode(true)
+        vm.setKaraokeMode(false)
+        assertEquals(edm.bandLevels, vm.playerManager.equalizerHelper.getCachedLevels())
+        assertTrue(vm.playerManager.equalizerHelper.isDspEngineEnabled())
+    }
+
+    @Test
+    fun `equalizer helper clamps extreme slider values safely`() {
+        val helper = EqualizerHelper(context)
+        helper.applyState(
+            enabled = true,
+            levels = listOf(10, 8, 5, 0, -2, 0, 2, 4, 6, 8),
+            bassBoostPercent = 140,
+            virtualizerPercent = -20
+        )
+        assertEquals(100, helper.getCachedBassBoost())
+        assertEquals(0, helper.getCachedVirtualizer())
+        helper.release()
+    }
+
+    @Test
+    fun `artist biography offline fallback yields curated biography instead of error screen`() = runBlocking {
+        val artistVm = ArtistViewModel()
+        artistVm.fetchBiography("Arijit Singh")
+        // Wait briefly for coroutine fallback when Firebase App/AI is unavailable in host JVM
+        var attempts = 0
+        while (attempts < 25 && artistVm.biographyState.value is BiographyUiState.Loading) {
+            delay(100)
+            attempts++
+        }
+        val state = artistVm.biographyState.value
+        assertTrue("Expected Success bio fallback instead of Error, got $state", state is BiographyUiState.Success)
+        val bioText = (state as BiographyUiState.Success).biography
+        assertTrue("Bio should mention artist name", bioText.contains("Arijit Singh"))
+    }
+}

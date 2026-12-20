@@ -250,7 +250,7 @@ class VoiceCommandManager(private val context: Context) {
                             VoiceCommandResult.MoodRadio(mood, desc.ifBlank { "Starting $mood Mood Radio" })
                         }
                         "EQUALIZER" -> {
-                            val presetDef = EqualizerPresets.PRESETS[param]
+                            val presetDef = EqualizerPresets.resolvePreset(param)
                             val updated = if (presetDef != null) {
                                 currentEqualizerState.copy(
                                     isEnabled = true,
@@ -306,15 +306,15 @@ class VoiceCommandManager(private val context: Context) {
     private fun parseLocally(lower: String, currentEq: EqualizerState): VoiceCommandResult? {
         // Equalizer commands
         if (lower.contains("bass boost") || lower.contains("boost bass") || lower.contains("heavy bass") || lower.contains("more bass") || lower.contains("extra bass")) {
-            val preset = EqualizerPresets.PRESETS["Bass Boost"]
+            val preset = EqualizerPresets.resolvePreset("Bass Heavy")!!
             val state = currentEq.copy(
                 isEnabled = true,
-                presetName = "Bass Boost",
-                bandLevels = preset?.bandLevels ?: listOf(8, 7, 5, 2, 0, -1, 0, 1, 2, 3),
-                bassBoost = 85,
-                virtualizer = 35
+                presetName = preset.name,
+                bandLevels = preset.bandLevels,
+                bassBoost = preset.bassBoost,
+                virtualizer = preset.virtualizer
             )
-            return VoiceCommandResult.Equalizer(state, "Bass Boost activated (+85% sub-bass excitation)")
+            return VoiceCommandResult.Equalizer(state, "Bass Heavy activated (+${preset.bassBoost}% sub-bass excitation)")
         }
 
         if (lower.contains("acoustic") || lower.contains("unplugged") || lower.contains("guitar sound")) {
@@ -330,73 +330,73 @@ class VoiceCommandManager(private val context: Context) {
         }
 
         if (lower.contains("vocal") || lower.contains("voice boost") || lower.contains("clear voice") || lower.contains("speech")) {
-            val preset = EqualizerPresets.PRESETS["Vocal"]
+            val preset = EqualizerPresets.resolvePreset("Pure Vocals")!!
             val state = currentEq.copy(
                 isEnabled = true,
-                presetName = "Vocal",
-                bandLevels = preset?.bandLevels ?: listOf(-3, -2, 0, 3, 6, 7, 5, 3, 1, -1),
-                bassBoost = 15,
-                virtualizer = 25
+                presetName = preset.name,
+                bandLevels = preset.bandLevels,
+                bassBoost = preset.bassBoost,
+                virtualizer = preset.virtualizer
             )
-            return VoiceCommandResult.Equalizer(state, "Vocal Booster preset activated (prominent 1-4kHz clarity)")
+            return VoiceCommandResult.Equalizer(state, "Pure Vocals preset activated (prominent 1-4kHz clarity)")
         }
 
         if (lower.contains("pop") && (lower.contains("preset") || lower.contains("mode") || lower.contains("equalizer"))) {
-            val preset = EqualizerPresets.PRESETS["Pop"]
+            val preset = EqualizerPresets.resolvePreset("Pop")!!
             val state = currentEq.copy(
                 isEnabled = true,
-                presetName = "Pop",
-                bandLevels = preset?.bandLevels ?: listOf(-1, 1, 3, 4, 5, 4, 2, 1, 0, 1),
-                bassBoost = 40,
-                virtualizer = 30
+                presetName = preset.name,
+                bandLevels = preset.bandLevels,
+                bassBoost = preset.bassBoost,
+                virtualizer = preset.virtualizer
             )
             return VoiceCommandResult.Equalizer(state, "Pop preset activated")
         }
 
         if (lower.contains("rock") && (lower.contains("preset") || lower.contains("mode") || lower.contains("equalizer"))) {
-            val preset = EqualizerPresets.PRESETS["Rock"]
+            val preset = EqualizerPresets.resolvePreset("Rock")!!
             val state = currentEq.copy(
                 isEnabled = true,
-                presetName = "Rock",
-                bandLevels = preset?.bandLevels ?: listOf(5, 4, 2, -1, -2, 0, 2, 4, 5, 6),
-                bassBoost = 60,
-                virtualizer = 30
+                presetName = preset.name,
+                bandLevels = preset.bandLevels,
+                bassBoost = preset.bassBoost,
+                virtualizer = preset.virtualizer
             )
             return VoiceCommandResult.Equalizer(state, "Rock preset activated")
         }
 
         if (lower.contains("electronic") || lower.contains("edm") || lower.contains("dance mode")) {
-            val preset = EqualizerPresets.PRESETS["Electronic"]
+            val preset = EqualizerPresets.resolvePreset("EDM Party")!!
             val state = currentEq.copy(
                 isEnabled = true,
-                presetName = "Electronic",
-                bandLevels = preset?.bandLevels ?: listOf(6, 5, 2, 0, -2, 2, 1, 3, 5, 6),
-                bassBoost = 75,
-                virtualizer = 45
+                presetName = preset.name,
+                bandLevels = preset.bandLevels,
+                bassBoost = preset.bassBoost,
+                virtualizer = preset.virtualizer
             )
-            return VoiceCommandResult.Equalizer(state, "Electronic preset activated")
+            return VoiceCommandResult.Equalizer(state, "EDM Party preset activated")
         }
 
         if (lower.contains("classical") || lower.contains("orchestra")) {
-            val preset = EqualizerPresets.PRESETS["Classical"]
+            val preset = EqualizerPresets.resolvePreset("Classical")!!
             val state = currentEq.copy(
                 isEnabled = true,
-                presetName = "Classical",
-                bandLevels = preset?.bandLevels ?: listOf(4, 3, 2, 1, -1, -1, 0, 2, 3, 4),
-                bassBoost = 20,
-                virtualizer = 50
+                presetName = preset.name,
+                bandLevels = preset.bandLevels,
+                bassBoost = preset.bassBoost,
+                virtualizer = preset.virtualizer
             )
             return VoiceCommandResult.Equalizer(state, "Classical preset activated")
         }
 
         if (lower.contains("jazz")) {
-            val preset = EqualizerPresets.PRESETS["Jazz"]
+            val preset = EqualizerPresets.resolvePreset("Jazz")!!
             val state = currentEq.copy(
                 isEnabled = true,
-                presetName = "Jazz",
-                bandLevels = preset?.bandLevels ?: listOf(3, 2, 0, 2, -1, -1, 0, 1, 3, 4),
-                bassBoost = 30,
-                virtualizer = 35
+                presetName = preset.name,
+                bandLevels = preset.bandLevels,
+                bassBoost = preset.bassBoost,
+                virtualizer = preset.virtualizer
             )
             return VoiceCommandResult.Equalizer(state, "Jazz preset activated")
         }

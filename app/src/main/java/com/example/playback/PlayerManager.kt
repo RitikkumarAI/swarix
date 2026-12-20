@@ -172,15 +172,86 @@ class PlayerManager private constructor(private val context: Context) {
     private val _preferredAudioQuality = MutableStateFlow("8K Ultra Studio Master (Lossless Hi-Res)")
     val preferredAudioQuality: StateFlow<String> = _preferredAudioQuality.asStateFlow()
 
-    fun setPreferredAudioQuality(quality: String) {
+    fun setPreferredAudioQuality(quality: String, reloadActiveStream: Boolean = false) {
         if (quality.isNotBlank()) {
+            val changed = _preferredAudioQuality.value != quality
             _preferredAudioQuality.value = quality
+            if (changed && reloadActiveStream) {
+                reloadCurrentTrackQualityPreservingPosition()
+            }
         }
     }
 
-    private var playbackRetryCount = 0
-    private var consecutiveErrorCount = 0
-    var cachedArtworkBitmap: Bitmap? = null
+    /**
+     * Re-prepares the active online stream at the newly chosen bitrate without losing play state
+     * or timeline position (skips local files/offline cached tracks since they are already stored).
+     */
+    fun reloadCurrentTrackQualityPreservingPosition() {
+        val song = _currentSong.value ?: return
+        if (song.isLocal) return
+        val cacheManager = LocalStorageCacheManager.getInstance(context)
+        if (cacheManager.getCachedFileUri(song.id) != null) return
+        val uri = song.contentUri
+        if (!uri.contains("_96.mp4") && !uri.contains("_160.mp4") && !uri.contains("_320.mp4")) return
+
+        try {
+            val resumePos = exoPlayer.currentPosition.coerceAtLeast(0L)
+            val shouldPlay = exoPlayer.playWhenReady || _isPlaying.value
+            val currentItemIndex = _queueIndex.value.coerceIn(0, (_queue.value.size - 1).coerceAtLeast(0))
+            if (_gaplessPlayback.value && _queue.value.size > 1) {
+                val items = _queue.value.map { toMediaItem(it) }
+                exoPlayer.setMediaItems(items, currentItemIndex, resumePos)
+            } else {
+                exoPlayer.setMediaItem(toMediaItem(song), resumePos)
+            }
+            exoPlayer.prepare()
+            exoPlayer.playWhenReady = shouldPlay
+            Log.d("PlayerManager", "Reloaded active stream at quality '${_preferredAudioQuality.value}' preserving ${resumePos}ms")
+        } catch (e: Exception) {
+            Log.w("PlayerManager", "Could not hot-swap stream bitrate: ${e.message}")
+        }
+    }
+
+    @Volatile private var playbackRetryCount = 0
+    @Volatile private var consecutiveErrorCount = 0
+    @Volatile private var userRequestedPlayback: Boolean = false
+    @Volatile private var activeFallbackSuffixOverride: String? = null
+    @Volatile var cachedArtworkBitmap: Bitmap? = null
+
+    private fun qualityTargetSuffix(): String {
+        val qualityLower = _preferredAudioQuality.value.lowercase()
+        return when {
+            qualityLower.contains("data saver") || qualityLower.contains("64") || qualityLower.contains("96") -> "_96.mp4"
+            qualityLower.contains("standard") || qualityLower.contains("128") || qualityLower.contains("160") -> "_160.mp4"
+            else -> "_320.mp4"
+        }
+    }
+
+    /**
+     * Evaluates safe recovery action for a playback exception without causing infinite retry loops
+     * or auto-playing audio when playback was only passively restored while paused.
+     */
+    internal fun isAutoResumeAllowedOnError(): Boolean {
+        return userRequestedPlayback || _isPlaying.value
+    }
+
+    internal fun nextFallbackQualitySuffix(currentSuffix: String): String? {
+        return when (currentSuffix) {
+            "_320.mp4" -> "_160.mp4"
+            "_160.mp4" -> "_96.mp4"
+            else -> null
+        }
+    }
+
+    fun applyEqualizerState(
+        enabled: Boolean,
+        bandLevels: List<Int>,
+        bassBoost: Int,
+        virtualizer: Int
+    ) {
+        _isDspEnabled.value = enabled
+        equalizerHelper.applyState(enabled, bandLevels, bassBoost, virtualizer)
+    }
 
     fun toggleDsp(): Boolean {
         val newState = !_isDspEnabled.value
@@ -365,27 +436,31 @@ class PlayerManager private constructor(private val context: Context) {
 
             override fun onPlayerError(error: PlaybackException) {
                 Log.e("PlayerManager", "Playback error: ${error.message} (code: ${error.errorCode})", error)
+                val shouldAutoResume = isAutoResumeAllowedOnError() || exoPlayer.playWhenReady
+                if (!shouldAutoResume) {
+                    // Track was only passively restored while paused: do NOT auto-play or trigger error loops.
+                    playbackRetryCount = 0
+                    consecutiveErrorCount = 0
+                    _isPlaying.value = false
+                    exoPlayer.playWhenReady = false
+                    exoPlayer.stop()
+                    return
+                }
+
                 val cur = _currentSong.value
                 if (cur != null) {
                     val uri = cur.contentUri
-                    if (uri.contains("_320.mp4")) {
-                        val fallbackUri = uri.replace("_320.mp4", "_160.mp4")
-                        Log.w("PlayerManager", "320kbps CDN stream failed, auto-fallback to 160kbps: $fallbackUri")
-                        val fallbackSong = cur.copy(contentUri = fallbackUri)
-                        _currentSong.value = fallbackSong
-                        exoPlayer.setMediaItem(toMediaItem(fallbackSong))
-                        exoPlayer.prepare()
-                        exoPlayer.play()
-                        return
-                    } else if (uri.contains("_160.mp4")) {
-                        val fallbackUri = uri.replace("_160.mp4", "_96.mp4")
-                        Log.w("PlayerManager", "160kbps CDN stream failed, auto-fallback to 96kbps: $fallbackUri")
-                        val fallbackSong = cur.copy(contentUri = fallbackUri)
-                        _currentSong.value = fallbackSong
-                        exoPlayer.setMediaItem(toMediaItem(fallbackSong))
-                        exoPlayer.prepare()
-                        exoPlayer.play()
-                        return
+                    if (uri.contains("_96.mp4") || uri.contains("_160.mp4") || uri.contains("_320.mp4")) {
+                        val currentEffectiveSuffix = activeFallbackSuffixOverride ?: qualityTargetSuffix()
+                        val nextSuffix = nextFallbackQualitySuffix(currentEffectiveSuffix)
+                        if (nextSuffix != null) {
+                            activeFallbackSuffixOverride = nextSuffix
+                            Log.w("PlayerManager", "$currentEffectiveSuffix CDN stream failed, stepping down to $nextSuffix")
+                            exoPlayer.setMediaItem(toMediaItem(cur, nextSuffix))
+                            exoPlayer.prepare()
+                            exoPlayer.play()
+                            return
+                        }
                     }
                 }
                 if (playbackRetryCount < 2) {
@@ -394,7 +469,7 @@ class PlayerManager private constructor(private val context: Context) {
                     scope.launch {
                         delay(800L)
                         try {
-                            if (_currentSong.value?.id == cur?.id) {
+                            if (_currentSong.value?.id == cur?.id && isAutoResumeAllowedOnError()) {
                                 exoPlayer.prepare()
                                 exoPlayer.play()
                             }
@@ -412,21 +487,18 @@ class PlayerManager private constructor(private val context: Context) {
                     playNext()
                 } else {
                     Log.w("PlayerManager", "Consecutive playback failures ($consecutiveErrorCount); halting cleanly to avoid error storm.")
+                    userRequestedPlayback = false
                     _isPlaying.value = false
+                    exoPlayer.playWhenReady = false
                     exoPlayer.stop()
                 }
             }
         })
     }
 
-    fun toMediaItem(song: Song): MediaItem {
+    fun toMediaItem(song: Song, qualitySuffixOverride: String? = activeFallbackSuffixOverride): MediaItem {
         val originalUriStr = song.contentUri
-        val qualityLower = _preferredAudioQuality.value.lowercase()
-        val targetSuffix = when {
-            qualityLower.contains("data saver") || qualityLower.contains("64") || qualityLower.contains("96") -> "_96.mp4"
-            qualityLower.contains("standard") || qualityLower.contains("128") || qualityLower.contains("160") -> "_160.mp4"
-            else -> "_320.mp4"
-        }
+        val targetSuffix = qualitySuffixOverride ?: qualityTargetSuffix()
         val selectedQualityUri = if (originalUriStr.contains("_96.mp4") || originalUriStr.contains("_160.mp4") || originalUriStr.contains("_320.mp4")) {
             originalUriStr
                 .replace("_96.mp4", targetSuffix)
@@ -554,6 +626,8 @@ class PlayerManager private constructor(private val context: Context) {
             listOf(song)
         }
 
+        userRequestedPlayback = false
+        activeFallbackSuffixOverride = null
         _queue.value = effectiveQueue
         val targetIndex = effectiveQueue.indexOfFirst { it.id == song.id }.coerceAtLeast(0)
         _queueIndex.value = targetIndex
@@ -563,13 +637,18 @@ class PlayerManager private constructor(private val context: Context) {
         _isPlaying.value = false
 
         try {
+            exoPlayer.playWhenReady = false
             if (_gaplessPlayback.value) {
                 val mediaItems = effectiveQueue.map { toMediaItem(it) }
                 exoPlayer.setMediaItems(mediaItems, targetIndex, 0L)
             } else {
                 exoPlayer.setMediaItem(toMediaItem(song))
             }
-            exoPlayer.prepare()
+            // Prepare immediately only for local/cached assets so stale remote URLs don't fire startup errors when paused offline
+            val isLocalOrCached = song.isLocal || LocalStorageCacheManager.getInstance(context).getCachedFileUri(song.id) != null
+            if (isLocalOrCached) {
+                exoPlayer.prepare()
+            }
             exoPlayer.pause()
             Log.d("PlayerManager", "Restored last played song into player: ${song.title}")
         } catch (e: Exception) {
@@ -578,6 +657,8 @@ class PlayerManager private constructor(private val context: Context) {
     }
 
     fun playSong(song: Song, newQueue: List<Song>? = null) {
+        userRequestedPlayback = true
+        activeFallbackSuffixOverride = null
         val rawQueue = if (newQueue != null && newQueue.isNotEmpty()) {
             newQueue.distinctBy { it.id }
         } else if (_queue.value.none { it.id == song.id }) {
@@ -644,12 +725,16 @@ class PlayerManager private constructor(private val context: Context) {
 
     fun togglePlayPause() {
         if (exoPlayer.isPlaying) {
+            userRequestedPlayback = false
             exoPlayer.pause()
         } else {
+            userRequestedPlayback = true
             audioFocusManager.requestAudioFocus()
             startPlaybackService()
             exoPlayer.volume = 1.0f
-            if (exoPlayer.playbackState == Player.STATE_ENDED) {
+            if (exoPlayer.playbackState == Player.STATE_IDLE && _currentSong.value != null) {
+                exoPlayer.prepare()
+            } else if (exoPlayer.playbackState == Player.STATE_ENDED) {
                 exoPlayer.seekTo(0)
             }
             if (_currentSong.value == null && _queue.value.isNotEmpty()) {
@@ -663,6 +748,8 @@ class PlayerManager private constructor(private val context: Context) {
     fun playNext() {
         val q = _queue.value
         if (q.isEmpty()) return
+        userRequestedPlayback = true
+        activeFallbackSuffixOverride = null
         recordTrackEnd(_currentSong.value, isNaturalEnd = false)
 
         if (_isShuffle.value) {
@@ -783,6 +870,8 @@ class PlayerManager private constructor(private val context: Context) {
     fun playPrevious() {
         val q = _queue.value
         if (q.isEmpty()) return
+        userRequestedPlayback = true
+        activeFallbackSuffixOverride = null
 
         // If played more than 3 seconds, restart current track
         if (exoPlayer.currentPosition > 3000) {
@@ -934,6 +1023,8 @@ class PlayerManager private constructor(private val context: Context) {
 
     fun stopAndClear() {
         try {
+            userRequestedPlayback = false
+            activeFallbackSuffixOverride = null
             audioFocusManager.abandonAudioFocus()
             exoPlayer.pause()
             exoPlayer.stop()

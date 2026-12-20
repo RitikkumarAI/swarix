@@ -1,7 +1,6 @@
 package com.example.workers
 
 import android.content.Context
-import android.os.Build
 import android.util.Log
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -62,7 +61,10 @@ class RoomToFirestoreSyncWorker(
             val playlists = musicDao.getAllPlaylists().first()
             val favorites = musicDao.getFavoriteSongs().first()
 
-            val userId = Build.SERIAL.takeIf { it != Build.UNKNOWN } ?: "default_device_user"
+            val prefs = applicationContext.getSharedPreferences("swarix_sync_prefs", Context.MODE_PRIVATE)
+            val userId = prefs.getString("sync_device_id", null) ?: java.util.UUID.randomUUID().toString().also {
+                prefs.edit().putString("sync_device_id", it).apply()
+            }
             val userDocRef = firestore.collection("users").document(userId)
 
             val playlistsData = playlists.map { p ->

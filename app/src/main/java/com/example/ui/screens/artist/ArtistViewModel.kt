@@ -45,14 +45,23 @@ class ArtistViewModel : ViewModel() {
                     _biographyState.value = BiographyUiState.Error("Could not fetch biography.")
                 }
             } catch (e: TimeoutCancellationException) {
-                Log.e("ArtistViewModel", "Biography fetch timed out", e)
-                _biographyState.value = BiographyUiState.Error("Timed out. Please try again.")
+                Log.w("ArtistViewModel", "Biography AI request timed out; using catalog bio fallback", e)
+                _biographyState.value = BiographyUiState.Success(buildCatalogBiography(artistName))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e("ArtistViewModel", "Failed to fetch biography", e)
-                _biographyState.value = BiographyUiState.Error(e.localizedMessage ?: "Failed to fetch.")
+                Log.w("ArtistViewModel", "AI biography unavailable; using catalog bio fallback: ${e.message}")
+                _biographyState.value = BiographyUiState.Success(buildCatalogBiography(artistName))
             }
+        }
+    }
+
+    private fun buildCatalogBiography(artistName: String): String {
+        val registered = com.example.core.catalog.ArtistCatalogRegistry.findExactOrCloseArtist(artistName)
+        return if (registered != null) {
+            "${registered.name} is a celebrated ${registered.category.displayName} (${registered.subCategory}) artist known for expressive ${registered.primaryLanguage} recordings across studio albums, film soundtracks, and curated live hits. Explore their complete discography, top singles, and curated mixes right here on Swarix."
+        } else {
+            "$artistName is a featured recording artist on Swarix, celebrated for memorable vocals, signature production, and crowd-favorite releases across playlists and radio mixes."
         }
     }
 }

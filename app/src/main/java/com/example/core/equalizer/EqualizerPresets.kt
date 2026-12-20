@@ -142,6 +142,15 @@ object EqualizerPresets {
             description = "Pure, uncolored studio audio reproduction as the mixing engineer intended.",
             iconEmoji = "⚖️"
         ),
+        "Jazz" to PresetDefinition(
+            name = "Jazz",
+            bandLevels = listOf(3, 2, 0, 2, -1, -1, 0, 2, 3, 4),
+            bassBoost = 30,
+            virtualizer = 35,
+            recommendedGenres = listOf("Jazz", "Blues", "Soul", "Lounge"),
+            description = "Warm upright bass, brass sparkle, and intimate club soundstage clarity.",
+            iconEmoji = "🎷"
+        ),
         "Custom" to PresetDefinition(
             name = "Custom",
             bandLevels = listOf(3, 2, 1, 0, 1, 2, 4, 3, 2, 2),
@@ -152,6 +161,34 @@ object EqualizerPresets {
             iconEmoji = "🛠️"
         )
     )
+
+    private val PRESET_ALIASES = mapOf(
+        "studio flat" to "Flat",
+        "bass boost" to "Bass Heavy",
+        "heavy bass" to "Bass Heavy",
+        "vocal" to "Pure Vocals",
+        "vocal boost" to "Pure Vocals",
+        "vocal booster" to "Pure Vocals",
+        "electronic" to "EDM Party",
+        "edm" to "EDM Party",
+        "dolby atmos" to "Dolby Atmos Spatial",
+        "concert hall" to "Concert Hall Live",
+        "8k ultra studio" to "8K Ultra Studio Master"
+    )
+
+    /**
+     * Resolves an exact preset name or legacy/voice alias to a canonical PresetDefinition.
+     */
+    fun resolvePreset(nameOrAlias: String?): PresetDefinition? {
+        if (nameOrAlias.isNullOrBlank()) return null
+        val trimmed = nameOrAlias.trim()
+        PRESETS[trimmed]?.let { return it }
+        val aliasKey = PRESET_ALIASES[trimmed.lowercase()]
+        if (aliasKey != null) {
+            PRESETS[aliasKey]?.let { return it }
+        }
+        return PRESETS.values.firstOrNull { it.name.equals(trimmed, ignoreCase = true) }
+    }
 
     /**
      * Determines the optimal EQ preset dynamically based on the song's genre and mood tags.

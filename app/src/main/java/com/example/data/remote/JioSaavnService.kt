@@ -537,8 +537,8 @@ object JioSaavnService {
 
             // Resolve full-length 320kbps JioSaavn streams for missing iTunes catalog tracks in bounded batches;
             // NEVER serve raw 30-second iTunes previews pretending to be full songs.
-            val bridgeTargets = unresolvedForBridge.take(40)
-            for (chunk in bridgeTargets.chunked(12)) {
+            val bridgeTargets = unresolvedForBridge.take(15)
+            for (chunk in bridgeTargets.chunked(5)) {
                 val bridgedSongs = chunk.map { itunesSong ->
                     async { resolveSingleItunesTrackToJioSaavn(itunesSong) }
                 }.awaitAll()
@@ -660,10 +660,14 @@ object JioSaavnService {
             cleanTitle
         }
 
-        val candidates = (fetchPrimaryResults(queryWithAlbum, itunesSong.artist, 10, 1) +
-            fetchMirrorResults(queryWithAlbum, 10, 1) +
-            fetchPrimaryResults(cleanTitle, itunesSong.artist, 10, 1))
-            .distinctBy { it.id }
+        val primaryCandidates = fetchPrimaryResults(queryWithAlbum, itunesSong.artist, 8, 1)
+        val candidates = if (primaryCandidates.isNotEmpty()) {
+            primaryCandidates
+        } else {
+            (fetchMirrorResults(queryWithAlbum, 8, 1) +
+                fetchPrimaryResults(cleanTitle, itunesSong.artist, 8, 1))
+                .distinctBy { it.id }
+        }
 
         val normItunesTitle = cleanTitle.lowercase()
             .replace(Regex("[^a-z0-9]"), "")

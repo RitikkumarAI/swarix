@@ -378,6 +378,7 @@ fun EqualizerScreen(
                 onSelectPreset = { presetDef ->
                     onStateChange(
                         equalizerState.copy(
+                            isEnabled = true,
                             presetName = presetDef.name,
                             bandLevels = presetDef.bandLevels,
                             bassBoost = presetDef.bassBoost,
@@ -540,6 +541,7 @@ fun EqualizerScreen(
                                     updated[index] = newDb
                                     onStateChange(
                                         equalizerState.copy(
+                                            isEnabled = true,
                                             presetName = "Custom",
                                             bandLevels = updated,
                                             isAutoGenreEnabled = false
@@ -584,9 +586,13 @@ fun EqualizerScreen(
                         RotaryKnob(
                             value = equalizerState.bassBoost,
                             onValueChange = {
-                                if (equalizerState.isEnabled) {
-                                    onStateChange(equalizerState.copy(bassBoost = it, isAutoGenreEnabled = false))
-                                }
+                                onStateChange(
+                                    equalizerState.copy(
+                                        isEnabled = true,
+                                        bassBoost = it,
+                                        isAutoGenreEnabled = false
+                                    )
+                                )
                             },
                             label = "Bass Boost"
                         )
@@ -594,9 +600,13 @@ fun EqualizerScreen(
                         RotaryKnob(
                             value = equalizerState.virtualizer,
                             onValueChange = {
-                                if (equalizerState.isEnabled) {
-                                    onStateChange(equalizerState.copy(virtualizer = it, isAutoGenreEnabled = false))
-                                }
+                                onStateChange(
+                                    equalizerState.copy(
+                                        isEnabled = true,
+                                        virtualizer = it,
+                                        isAutoGenreEnabled = false
+                                    )
+                                )
                             },
                             label = "3D Virtualizer"
                         )
@@ -1060,16 +1070,12 @@ private fun PresetSelectorRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Built-in studio presets
+            // Built-in studio presets (always clickable; selecting auto-activates DSP)
             presets.values.forEach { preset ->
                 val isSelected = selectedPreset == preset.name
                 FilterChip(
                     selected = isSelected,
-                    onClick = {
-                        if (isEnabled) {
-                            onSelectPreset(preset)
-                        }
-                    },
+                    onClick = { onSelectPreset(preset) },
                     label = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(text = preset.iconEmoji, fontSize = 13.sp)
@@ -1083,18 +1089,18 @@ private fun PresetSelectorRow(
                         }
                     },
                     colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = colors.primaryAccent,
+                        selectedContainerColor = if (isEnabled) colors.primaryAccent else colors.primaryAccent.copy(alpha = 0.6f),
                         selectedLabelColor = colors.mainBackground,
                         containerColor = colors.surface,
-                        labelColor = colors.secondaryText
+                        labelColor = if (isEnabled) colors.secondaryText else colors.secondaryText.copy(alpha = 0.8f)
                     ),
                     border = FilterChipDefaults.filterChipBorder(
-                        enabled = isEnabled,
+                        enabled = true,
                         selected = isSelected,
                         borderColor = if (isSelected) colors.primaryAccent else colors.divider
                     ),
                     shape = RoundedCornerShape(20.dp),
-                    enabled = isEnabled,
+                    enabled = true,
                     modifier = Modifier.testTag("preset_${preset.name.lowercase().replace(" ", "_")}")
                 )
             }
@@ -1104,11 +1110,7 @@ private fun PresetSelectorRow(
                 val isSelected = selectedPreset == customPreset.name
                 FilterChip(
                     selected = isSelected,
-                    onClick = {
-                        if (isEnabled) {
-                            onSelectPreset(customPreset)
-                        }
-                    },
+                    onClick = { onSelectPreset(customPreset) },
                     label = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(text = customPreset.iconEmoji, fontSize = 13.sp)
@@ -1141,12 +1143,12 @@ private fun PresetSelectorRow(
                         labelColor = colors.primaryText
                     ),
                     border = FilterChipDefaults.filterChipBorder(
-                        enabled = isEnabled,
+                        enabled = true,
                         selected = isSelected,
                         borderColor = if (isSelected) Color(0xFFE5C07B) else colors.divider
                     ),
                     shape = RoundedCornerShape(20.dp),
-                    enabled = isEnabled
+                    enabled = true
                 )
             }
 
@@ -1181,7 +1183,7 @@ private fun PresetSelectorRow(
                     borderColor = colors.primaryAccent.copy(alpha = 0.4f)
                 ),
                 shape = RoundedCornerShape(20.dp),
-                enabled = isEnabled
+                enabled = true
             )
         }
 

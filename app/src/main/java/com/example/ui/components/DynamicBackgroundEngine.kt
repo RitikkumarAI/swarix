@@ -244,17 +244,21 @@ fun DynamicAnimatedGradientBackground(
         label = "anim_dark_surface"
     )
 
-    // Orbital drifting phase for alive motion
-    val infiniteTransition = rememberInfiniteTransition(label = "ambient_drift")
-    val phase by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 6.28318f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(if (isPlaying) 18000 else 32000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "drift_phase"
-    )
+    // Orbital drifting phase (runs only while actively playing to avoid 120Hz idle frame drain)
+    val phase = if (isPlaying) {
+        val infiniteTransition = rememberInfiniteTransition(label = "ambient_drift")
+        infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 6.28318f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(18000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "drift_phase"
+        ).value
+    } else {
+        0f
+    }
 
     Box(
         modifier = modifier

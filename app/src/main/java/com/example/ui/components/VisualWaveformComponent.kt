@@ -22,16 +22,20 @@ fun VisualWaveformComponent(
 ) {
     val colors = LocalSwarixColors.current
 
-    val infiniteTransition = rememberInfiniteTransition(label = "waveform_anim")
-    val phase by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 2f * Math.PI.toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(1200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "phase"
-    )
+    val phase = if (isPlaying) {
+        val infiniteTransition = rememberInfiniteTransition(label = "waveform_anim")
+        infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 2f * Math.PI.toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(1200, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "phase"
+        ).value
+    } else {
+        0f
+    }
 
     Canvas(modifier = modifier) {
         val barCount = 32

@@ -98,6 +98,8 @@ import com.example.ui.theme.ThemeMode
 fun SettingsScreen(
     currentTheme: ThemeMode,
     audioQuality: String,
+    equalizerPresetName: String = "Flat",
+    isEqualizerEnabled: Boolean = false,
     crossfadeEnabled: Boolean = true,
     crossfadeSeconds: Int = 5,
     sleepTimerMinutesRemaining: Int = 0,
@@ -865,9 +867,9 @@ fun SettingsScreen(
                                     )
                                 )
                                 Text(
-                                    text = "Custom",
+                                    text = if (isEqualizerEnabled) "$equalizerPresetName • Active" else "Bypassed ($equalizerPresetName)",
                                     style = MaterialTheme.typography.bodySmall.copy(
-                                        color = colors.mutedText
+                                        color = if (isEqualizerEnabled) colors.primaryAccent else colors.mutedText
                                     )
                                 )
                             }
