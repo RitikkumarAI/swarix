@@ -8,6 +8,8 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.util.Log
 import android.view.KeyEvent
@@ -35,6 +37,7 @@ class MusicPlaybackService : MediaSessionService() {
         const val ACTION_NEXT = "com.example.playback.ACTION_NEXT"
         const val ACTION_PREVIOUS = "com.example.playback.ACTION_PREVIOUS"
         const val ACTION_REFRESH_NOTIFICATION = "com.example.playback.ACTION_REFRESH_NOTIFICATION"
+        @Volatile var isServiceRunning: Boolean = false
     }
 
     private var mediaSession: MediaSession? = null
@@ -42,12 +45,23 @@ class MusicPlaybackService : MediaSessionService() {
     private var wifiLock: WifiManager.WifiLock? = null
     @Volatile private var isForegroundStarted: Boolean = false
     @Volatile private var lastNotificationUpdateMs: Long = 0L
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var pendingNotifyRunnable: Runnable? = null
+    private val notificationManager: NotificationManager? by lazy {
+        getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+    }
+    private lateinit var contentPendingIntent: PendingIntent
+    private lateinit var prevPendingIntent: PendingIntent
+    private lateinit var playPausePendingIntent: PendingIntent
+    private lateinit var nextPendingIntent: PendingIntent
 
     override fun onCreate() {
         super.onCreate()
+        isServiceRunning = true
         try {
             Log.d(TAG, "Creating MusicPlaybackService and initializing Media3 MediaSession...")
             val playerManager = PlayerManager.getInstance(this)
+            initNotificationPendingIntents()
 
             // Setup WakeLock and WifiLock for background playback resilience
             val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
@@ -155,18 +169,20 @@ class MusicPlaybackService : MediaSessionService() {
             })
 
             // Immediately satisfy Android's foreground service contract
-            promoteToForeground()
+            promoteToForeground(force = true)
 
             Log.d(TAG, "MusicPlaybackService MediaSession & System Notification initialized successfully.")
         } catch (t: Throwable) {
             Log.e(TAG, "Error initializing MusicPlaybackService: ${t.message}", t)
+            promoteToForeground(force = true)
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Satisfy foreground service contract unconditionally whenever started via startForegroundService
+        promoteToForeground(force = true)
         val superResult = super.onStartCommand(intent, flags, startId)
         try {
-            promoteToForeground()
             val playerManager = PlayerManager.getInstance(this)
             when (intent?.action) {
                 ACTION_TOGGLE_PLAY_PAUSE -> playerManager.togglePlayPause()
@@ -182,8 +198,28 @@ class MusicPlaybackService : MediaSessionService() {
         return superResult
     }
 
+    override fun onUpdateNotification(session: MediaSession, startInForegroundRequired: Boolean) {
+        // Own notification lifecycle cleanly so Media3's internal manager never double-posts
+        // on ID 1001 or detaches foreground silently without resetting isForegroundStarted.
+        if (startInForegroundRequired) {
+            promoteToForeground(force = !isForegroundStarted)
+        } else {
+            if (isForegroundStarted) {
+                try {
+                    ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_DETACH)
+                } catch (_: Throwable) {
+                }
+                isForegroundStarted = false
+            }
+            postNotificationNow()
+        }
+    }
+
     override fun onTaskRemoved(rootIntent: Intent?) {
         Log.d(TAG, "Application swiped away from recent tasks. Stopping playback and removing service...")
+        isServiceRunning = false
+        isForegroundStarted = false
+        mainHandler.removeCallbacksAndMessages(null)
         try {
             val playerManager = PlayerManager.getInstance(this)
             playerManager.stopAndClear()
@@ -197,7 +233,6 @@ class MusicPlaybackService : MediaSessionService() {
             Log.w(TAG, "Error releasing locks on task removed: ${e.message}")
         }
         try {
-            val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             notificationManager?.cancel(NOTIFICATION_ID)
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         } catch (e: Exception) {
@@ -211,8 +246,38 @@ class MusicPlaybackService : MediaSessionService() {
         super.onTaskRemoved(rootIntent)
     }
 
-    private fun promoteToForeground() {
-        if (isForegroundStarted) return
+    private fun initNotificationPendingIntents() {
+        val openAppIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        contentPendingIntent = PendingIntent.getActivity(
+            this,
+            0,
+            openAppIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        prevPendingIntent = PendingIntent.getService(
+            this,
+            1,
+            Intent(this, MusicPlaybackService::class.java).apply { action = ACTION_PREVIOUS },
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        playPausePendingIntent = PendingIntent.getService(
+            this,
+            2,
+            Intent(this, MusicPlaybackService::class.java).apply { action = ACTION_TOGGLE_PLAY_PAUSE },
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        nextPendingIntent = PendingIntent.getService(
+            this,
+            3,
+            Intent(this, MusicPlaybackService::class.java).apply { action = ACTION_NEXT },
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+    }
+
+    private fun promoteToForeground(force: Boolean = false) {
+        if (isForegroundStarted && !force) return
         try {
             val notification = buildMediaNotification()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -226,6 +291,7 @@ class MusicPlaybackService : MediaSessionService() {
                 startForeground(NOTIFICATION_ID, notification)
             }
             isForegroundStarted = true
+            lastNotificationUpdateMs = System.currentTimeMillis()
         } catch (t: Throwable) {
             Log.e(TAG, "Failed to startForeground: ${t.message}", t)
         }
@@ -233,10 +299,29 @@ class MusicPlaybackService : MediaSessionService() {
 
     private fun updateNotification() {
         val now = System.currentTimeMillis()
-        if (now - lastNotificationUpdateMs < 350L) return
-        lastNotificationUpdateMs = now
+        val elapsed = now - lastNotificationUpdateMs
+        if (elapsed < 220L) {
+            // Coalesce rapid state transitions cleanly instead of dropping final play/pause state
+            pendingNotifyRunnable?.let { mainHandler.removeCallbacks(it) }
+            val delayMs = (220L - elapsed).coerceAtLeast(30L)
+            val runnable = Runnable {
+                pendingNotifyRunnable = null
+                postNotificationNow()
+            }
+            pendingNotifyRunnable = runnable
+            mainHandler.postDelayed(runnable, delayMs)
+            return
+        }
+        pendingNotifyRunnable?.let {
+            mainHandler.removeCallbacks(it)
+            pendingNotifyRunnable = null
+        }
+        postNotificationNow()
+    }
+
+    private fun postNotificationNow() {
+        lastNotificationUpdateMs = System.currentTimeMillis()
         try {
-            val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             val notification = buildMediaNotification()
             notificationManager?.notify(NOTIFICATION_ID, notification)
         } catch (t: Throwable) {
@@ -245,28 +330,12 @@ class MusicPlaybackService : MediaSessionService() {
     }
 
     private fun buildMediaNotification(): Notification {
+        if (!::contentPendingIntent.isInitialized) {
+            initNotificationPendingIntents()
+        }
         val playerManager = PlayerManager.getInstance(this)
         val song = playerManager.currentSong.value
         val isPlaying = playerManager.isPlaying.value
-
-        val openAppIntent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
-        val contentPendingIntent = PendingIntent.getActivity(
-            this,
-            0,
-            openAppIntent,
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
-
-        val prevIntent = Intent(this, MusicPlaybackService::class.java).apply { action = ACTION_PREVIOUS }
-        val prevPendingIntent = PendingIntent.getService(this, 1, prevIntent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-
-        val playPauseIntent = Intent(this, MusicPlaybackService::class.java).apply { action = ACTION_TOGGLE_PLAY_PAUSE }
-        val playPausePendingIntent = PendingIntent.getService(this, 2, playPauseIntent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-
-        val nextIntent = Intent(this, MusicPlaybackService::class.java).apply { action = ACTION_NEXT }
-        val nextPendingIntent = PendingIntent.getService(this, 3, nextIntent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
         val title = song?.title?.ifBlank { "Swarix Music" } ?: "Swarix Music"
         val artist = song?.artist?.ifBlank { "High-Fidelity Audio Player" } ?: "High-Fidelity Audio Player"
@@ -275,7 +344,7 @@ class MusicPlaybackService : MediaSessionService() {
             .setContentTitle(title)
             .setContentText(artist)
             .setSubText("Swarix Studio 320kbps")
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_swarix_logo)
             .setContentIntent(contentPendingIntent)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOngoing(isPlaying)
@@ -314,6 +383,9 @@ class MusicPlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         Log.d(TAG, "Destroying MusicPlaybackService, releasing MediaSession...")
+        isServiceRunning = false
+        isForegroundStarted = false
+        mainHandler.removeCallbacksAndMessages(null)
         try {
             if (wakeLock?.isHeld == true) wakeLock?.release()
             if (wifiLock?.isHeld == true) wifiLock?.release()

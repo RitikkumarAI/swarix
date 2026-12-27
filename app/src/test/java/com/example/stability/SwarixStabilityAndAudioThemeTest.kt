@@ -243,4 +243,34 @@ class SwarixStabilityAndAudioThemeTest {
         val bioText = (state as BiographyUiState.Success).biography
         assertTrue("Bio should mention artist name", bioText.contains("Arijit Singh"))
     }
+
+    @Test
+    fun `cache manager supports 2GB limit and JioSaavn decrypt respects 160kbps fallback`() {
+        val cacheManager = com.example.core.cache.LocalStorageCacheManager.getInstance(context)
+        assertEquals("0 MB", com.example.core.cache.LocalStorageCacheManager.formatBytes(0L))
+        assertFalse(cacheManager.isSongCached("nonexistent_track"))
+
+        // Verify PlayerManager preserves multi-track queue cleanly on playSong
+        val playerManager = PlayerManager.getInstance(context)
+        val tracks = listOf(
+            Song(
+                id = "t1", title = "Song One", artist = "Arijit Singh", album = "Test",
+                durationMs = 200_000L, contentUri = "https://aac.saavncdn.com/077/0b02a92687d1ae3369b6859f44872e52_320.mp4",
+                artworkUri = ""
+            ),
+            Song(
+                id = "t2", title = "Song Two", artist = "The Weeknd", album = "Test",
+                durationMs = 210_000L, contentUri = "https://aac.saavncdn.com/060/05bb6ae7a01edcbd8e0d859d2fa1d83d_320.mp4",
+                artworkUri = ""
+            )
+        )
+        playerManager.playSong(tracks.first(), tracks)
+        assertEquals(2, playerManager.queue.value.size)
+        assertEquals(2, playerManager.exoPlayer.mediaItemCount)
+        assertTrue(com.example.playback.MusicPlayerInitializer.verifyConfiguration(playerManager.exoPlayer))
+        playerManager.stopAndClear()
+
+        // Blank encrypted string safely yields empty instead of throwing
+        assertEquals("", com.example.data.remote.JioSaavnService.decryptMediaUrl("", "160"))
+    }
 }

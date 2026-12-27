@@ -12,9 +12,9 @@ import kotlin.random.Random
 class MockFriendActivityRepository {
 
     private val mockFriends = listOf(
-        FriendActivity("1", "Sarah", "https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=100", "Heeriye", "Jasleen Royal", "", "Listening now", true, "swarix_2"),
-        FriendActivity("2", "Rahul", "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100", "Apna Bana Le", "Arijit Singh", "", "Listening now", true, "swarix_1"),
-        FriendActivity("3", "Priya", "https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?w=100", "Dil Ibaadat", "Pritam", "", "Offline", false, "swarix_3")
+        FriendActivity("1", "Sarah", "https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=100", "Heeriye", "Jasleen Royal", "", "Listening now", true, "online_heeriye"),
+        FriendActivity("2", "Rahul", "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100", "Apna Bana Le", "Arijit Singh", "", "Listening now", true, "online_apna_bana_le"),
+        FriendActivity("3", "Priya", "https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?w=100", "Die With A Smile", "Lady Gaga & Bruno Mars", "", "Listening now", true, "online_die_with_a_smile")
     )
 
     fun getFriendActivity(): Flow<List<FriendActivity>> = flow {

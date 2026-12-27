@@ -30,7 +30,8 @@ object SmartRecommendationEngine {
                 "armaan malik", "darshan raval", "asees kaur", "tulsi kumar", "palak muchhal",
                 "ankit tiwari", "rahat fateh ali khan", "sonu nigam", "javed ali",
                 "shankar-ehsaan-loy", "amit trivedi", "neha kakkar", "shilpa rao",
-                "monali thakur", "sunidhi chauhan", "sachet-parampara", "rochak kohli", "tanishk bagchi"
+                "monali thakur", "sunidhi chauhan", "sachet-parampara", "rochak kohli", "tanishk bagchi",
+                "vishal mishra", "faheem abdullah", "kumar sanu", "udit narayan", "alka yagnik"
             ),
             genres = setOf(
                 "bollywood romantic", "romantic acoustic", "love", "soulful",
@@ -116,6 +117,43 @@ object SmartRecommendationEngine {
             genres = setOf("lo-fi", "ambient", "instrumental", "classical piano", "study focus", "focus", "deep focus", "classical instrumental"),
             moods = setOf("Focus", "Study", "Calm", "Meditation", "Relaxing"),
             clashClusterNames = setOf("PUNJABI_HIPHOP_PARTY", "HARD_EDM", "HARYANVI_FOLK_BEATS")
+        ),
+        SonicCluster(
+            name = "INDIAN_INDIE_POP",
+            language = "Hindi",
+            artists = setOf(
+                "anuv jain", "prateek kuhad", "when chai met toast", "the local train",
+                "ritviz", "mitraz", "aditya rikhari", "zaeden", "bayaan", "arjun kanungo",
+                "raghav chaitanya", "oaff", "savera", "kushagra", "sanam", "king"
+            ),
+            genres = setOf("indie pop", "hindi indie", "singer-songwriter", "acoustic indie", "chill indie"),
+            moods = setOf("Chill", "Romantic", "Relaxing", "Emotional", "Calm"),
+            clashClusterNames = setOf("HARYANVI_FOLK_BEATS", "BHOJPURI_FOLK", "HARD_EDM")
+        ),
+        SonicCluster(
+            name = "SOUTH_INDIAN_FILMI",
+            language = "Tamil",
+            artists = setOf(
+                "anirudh ravichander", "sid sriram", "a.r. rahman", "a. r. rahman", "dhee",
+                "yuvan shankar raja", "haricharan", "shweta mohan", "sushin shyam", "k. s. harisankar",
+                "k. s. chithra", "vineeth sreenivasan", "vijay prakash", "sanjith hegde", "anurag kulkarni",
+                "thaman s", "devi sri prasad"
+            ),
+            genres = setOf("tamil", "telugu", "malayalam", "kannada", "kollywood", "tollywood", "mollywood", "sandalwood"),
+            moods = setOf("Romantic", "Energetic", "Party", "Emotional", "Chill", "Motivational"),
+            clashClusterNames = setOf("HARYANVI_FOLK_BEATS", "BHOJPURI_FOLK")
+        ),
+        SonicCluster(
+            name = "DESI_RAP_HIPHOP",
+            language = "Hindi",
+            artists = setOf(
+                "divine", "emiway bantai", "mc stan", "kr\$na", "seedhe maut",
+                "fotty seven", "dino james", "brodha v", "karma", "paradox",
+                "hanumankind", "gd 47", "raftaar", "ikky", "badshah"
+            ),
+            genres = setOf("indian hip-hop", "desi hip-hop", "hindi rap", "indie rap"),
+            moods = setOf("Workout", "Energetic", "Motivational", "Party"),
+            clashClusterNames = setOf("BOLLYWOOD_SAD_HEARTBREAK", "LOFI_FOCUS_AMBIENT", "BHOJPURI_FOLK")
         ),
         SonicCluster(
             name = "BHOJPURI_FOLK",

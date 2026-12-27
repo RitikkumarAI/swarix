@@ -59,6 +59,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Share
@@ -95,7 +96,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -162,6 +162,7 @@ fun NowPlayingScreen(
     sessionHistory: List<Song> = emptyList(),
     personalizationEnabled: Boolean = true,
     onDislikeSong: ((Song) -> Unit)? = null,
+    onRecommendationClicked: ((seedSongId: String, recommendedSong: Song, filterMode: String) -> Unit)? = null,
     selectedSoundstageMode: String = "24-bit 96kHz Lossless",
     onSoundstageModeSelected: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -183,16 +184,19 @@ fun NowPlayingScreen(
     // Spotify & YouTube Music Smart Recommendations State
     var selectedRecFilter by remember { mutableStateOf(RecommendationFilter.ALL) }
     var onlineRadioSongs by remember(song.id) { mutableStateOf<List<Song>>(emptyList()) }
+    var dismissedRecIds by remember(song.id) { mutableStateOf<Set<String>>(emptySet()) }
+    var recRefreshTrigger by remember(song.id) { mutableIntStateOf(0) }
     var isLoadingRecommendations by remember(song.id) { mutableStateOf(false) }
 
     var testQualityMode by remember(selectedSoundstageMode) { mutableStateOf(selectedSoundstageMode) }
     var isTestingAudio by remember { mutableStateOf(false) }
 
     // Instant local ranked recommendations based on Hybrid AI acoustic, taste, language & mood scoring
-    val localRecommendations = remember(song.id, allSongs, selectedRecFilter, userProfile, personalizationEnabled) {
+    val localRecommendations = remember(song.id, allSongs, selectedRecFilter, userProfile, personalizationEnabled, dismissedRecIds) {
+        val eligibleLocal = if (dismissedRecIds.isEmpty()) allSongs else allSongs.filterNot { it.id in dismissedRecIds }
         SmartRecommendationEngine.getRankedRecommendations(
             baseSong = song,
-            pool = allSongs,
+            pool = eligibleLocal,
             filter = selectedRecFilter,
             limit = 8,
             userProfile = userProfile,
@@ -201,8 +205,10 @@ fun NowPlayingScreen(
         )
     }
 
-    val displayRecommendations = remember(localRecommendations, onlineRadioSongs, selectedRecFilter, userProfile, personalizationEnabled) {
-        val merged = (localRecommendations + onlineRadioSongs).distinctBy { it.id }
+    val displayRecommendations = remember(localRecommendations, onlineRadioSongs, selectedRecFilter, userProfile, personalizationEnabled, dismissedRecIds) {
+        val merged = (localRecommendations + onlineRadioSongs)
+            .distinctBy { it.id }
+            .filterNot { it.id in dismissedRecIds }
         SmartRecommendationEngine.getRankedRecommendations(
             baseSong = song,
             pool = merged,
@@ -214,7 +220,7 @@ fun NowPlayingScreen(
         )
     }
 
-    LaunchedEffect(song.id) {
+    LaunchedEffect(song.id, recRefreshTrigger) {
         isLoadingRecommendations = true
         try {
             val fetched = SmartRecommendationEngine.fetchOnlineRadio(
@@ -224,7 +230,7 @@ fun NowPlayingScreen(
                 userProfile = if (personalizationEnabled) userProfile else null
             )
             if (fetched.isNotEmpty()) {
-                onlineRadioSongs = fetched
+                onlineRadioSongs = if (dismissedRecIds.isEmpty()) fetched else fetched.filterNot { it.id in dismissedRecIds }
             }
         } catch (e: Exception) {
             android.util.Log.w("NowPlayingRadio", "Failed to fetch online radio: ${e.message}")
@@ -298,7 +304,6 @@ fun NowPlayingScreen(
             )
         }
     }
-    val rotation = rotationAnim.value
 
     val vinylScale by androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (isPlaying) 1.02f else 0.96f,
@@ -567,11 +572,11 @@ fun NowPlayingScreen(
                         .border(2.dp, colors.divider, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
-                    // Vinyl grooves canvas
+                    // Vinyl grooves canvas (graphicsLayer reads rotationAnim.value on draw phase only)
                     Canvas(
                         modifier = Modifier
                             .fillMaxSize()
-                            .rotate(rotation)
+                            .graphicsLayer { rotationZ = rotationAnim.value }
                     ) {
                         val center = Offset(size.width / 2f, size.height / 2f)
                         val maxRadius = size.minDimension / 2f
@@ -591,8 +596,8 @@ fun NowPlayingScreen(
                     Box(
                         modifier = Modifier
                             .size(170.dp)
+                            .graphicsLayer { rotationZ = rotationAnim.value }
                             .clip(CircleShape)
-                            .rotate(rotation)
                             .background(colors.elevatedSurface),
                         contentAlignment = Alignment.Center
                     ) {
@@ -1180,6 +1185,19 @@ fun NowPlayingScreen(
                                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                             )
                                         }
+                                        IconButton(
+                                            onClick = { recRefreshTrigger++ },
+                                            modifier = Modifier
+                                                .size(26.dp)
+                                                .testTag("btn_refresh_recommendations")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Refresh,
+                                                contentDescription = "Refresh recommendations",
+                                                tint = colors.primaryAccent,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
                                     }
                                     Text(
                                         text = "Based on ${song.artist} • ${song.title}",
@@ -1242,11 +1260,26 @@ fun NowPlayingScreen(
                                     }
                                 } else {
                                     displayRecommendations.take(5).forEach { recSong ->
+                                        val matchReasonLabel = remember(recSong.id, song.id, selectedRecFilter) {
+                                            val sameArtist = recSong.artist.equals(song.artist, ignoreCase = true)
+                                            val sameMood = recSong.mood.isNotBlank() && recSong.mood.equals(song.mood, ignoreCase = true)
+                                            when {
+                                                selectedRecFilter == RecommendationFilter.DISCOVER -> "Fresh Pick"
+                                                selectedRecFilter == RecommendationFilter.FAMILIAR && sameArtist -> "Artist You Play"
+                                                sameArtist -> "More by Artist"
+                                                sameMood -> "${recSong.mood} Match"
+                                                recSong.genre.isNotBlank() -> recSong.genre
+                                                else -> "Up Next Flow"
+                                            }
+                                        }
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .clip(RoundedCornerShape(10.dp))
-                                                .clickable { onSongSelected?.invoke(recSong) }
+                                                .clickable {
+                                                    onRecommendationClicked?.invoke(song.id, recSong, selectedRecFilter.name)
+                                                    onSongSelected?.invoke(recSong)
+                                                }
                                                 .background(Color.White.copy(alpha = 0.04f))
                                                 .padding(horizontal = 8.dp, vertical = 6.dp),
                                             verticalAlignment = Alignment.CenterVertically
@@ -1286,7 +1319,7 @@ fun NowPlayingScreen(
                                                     overflow = TextOverflow.Ellipsis
                                                 )
                                                 Text(
-                                                    text = recSong.artist,
+                                                    text = "${recSong.artist} • $matchReasonLabel",
                                                     style = MaterialTheme.typography.labelSmall.copy(
                                                         color = Color.White.copy(alpha = 0.75f),
                                                         fontSize = 11.sp
@@ -1297,7 +1330,10 @@ fun NowPlayingScreen(
                                             }
                                             if (onDislikeSong != null) {
                                                 IconButton(
-                                                    onClick = { onDislikeSong(recSong) },
+                                                    onClick = {
+                                                        dismissedRecIds = dismissedRecIds + recSong.id
+                                                        onDislikeSong(recSong)
+                                                    },
                                                     modifier = Modifier.size(28.dp)
                                                 ) {
                                                     Icon(

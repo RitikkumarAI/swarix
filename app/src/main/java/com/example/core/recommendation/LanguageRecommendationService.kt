@@ -175,7 +175,14 @@ object LanguageRecommendationService {
             }
         }
 
-        // 4. Verified Artist-Language Knowledge Registry
+        // 4. Verified Artist-Language Knowledge Registry + Catalog Directory
+        val primaryArtistToken = AudioSimilarityService.tokenizeArtists(song.artist).firstOrNull().orEmpty()
+        if (primaryArtistToken.isNotBlank()) {
+            val catalogArtist = com.example.core.catalog.ArtistCatalogRegistry.findExactOrCloseArtist(primaryArtistToken)
+            if (catalogArtist != null && catalogArtist.primaryLanguage.isNotBlank()) {
+                return normalizeLanguageName(catalogArtist.primaryLanguage)
+            }
+        }
         val lowerArtist = song.artist.lowercase()
         if (matchesAnyArtist(lowerArtist, HARYANVI_ARTISTS)) return "Haryanvi"
         if (matchesAnyArtist(lowerArtist, BHOJPURI_ARTISTS)) return "Bhojpuri"

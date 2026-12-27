@@ -8,7 +8,8 @@ enum class ArtistRegionCategory(val displayName: String) {
     HARYANVI("Haryanvi"),
     INDIE("Indian Indie Pop"),
     SOUTH_INDIAN("South Indian"),
-    HIP_HOP("Indian Rap / Hip-Hop")
+    HIP_HOP("Indian Rap / Hip-Hop"),
+    GLOBAL("Global / Hollywood & Pop")
 }
 
 data class RegisteredArtist(
@@ -275,7 +276,41 @@ object ArtistCatalogRegistry {
         entry("Paradox", ArtistRegionCategory.HIP_HOP, "Indian Hip-Hop", "Hindi"),
         entry("Rebel 7", ArtistRegionCategory.HIP_HOP, "Indian Hip-Hop", "Hindi"),
         entry("MC Square", ArtistRegionCategory.HIP_HOP, "Haryanvi Hip-Hop", "Haryanvi"),
-        entry("GD 47", ArtistRegionCategory.HIP_HOP, "Indian Hip-Hop", "Hindi")
+        entry("GD 47", ArtistRegionCategory.HIP_HOP, "Indian Hip-Hop", "Hindi"),
+
+        // 7. Global / Hollywood / Spotify & Apple Music Pop Icons
+        entry("Taylor Swift", ArtistRegionCategory.GLOBAL, "Global Pop", "English", listOf("taylor")),
+        entry("The Weeknd", ArtistRegionCategory.GLOBAL, "R&B / Pop", "English", listOf("weeknd", "abel tesfaye")),
+        entry("Ed Sheeran", ArtistRegionCategory.GLOBAL, "Acoustic Pop", "English", listOf("sheeran")),
+        entry("Sabrina Carpenter", ArtistRegionCategory.GLOBAL, "Global Pop", "English", listOf("sabrina")),
+        entry("Billie Eilish", ArtistRegionCategory.GLOBAL, "Alt Pop", "English", listOf("billie")),
+        entry("Bruno Mars", ArtistRegionCategory.GLOBAL, "Pop / Funk", "English", listOf("bruno")),
+        entry("Lady Gaga", ArtistRegionCategory.GLOBAL, "Global Pop", "English", listOf("gaga")),
+        entry("Drake", ArtistRegionCategory.GLOBAL, "Global Hip-Hop", "English", listOf("drizzy")),
+        entry("Ariana Grande", ArtistRegionCategory.GLOBAL, "Global Pop", "English", listOf("ariana")),
+        entry("Dua Lipa", ArtistRegionCategory.GLOBAL, "Dance Pop", "English", listOf("dua")),
+        entry("Justin Bieber", ArtistRegionCategory.GLOBAL, "Global Pop", "English", listOf("bieber", "jb")),
+        entry("Eminem", ArtistRegionCategory.GLOBAL, "Hip-Hop", "English", listOf("slim shady", "marshall mathers")),
+        entry("Coldplay", ArtistRegionCategory.GLOBAL, "Alt Rock", "English"),
+        entry("Imagine Dragons", ArtistRegionCategory.GLOBAL, "Pop Rock", "English"),
+        entry("Post Malone", ArtistRegionCategory.GLOBAL, "Pop Rap", "English"),
+        entry("Kendrick Lamar", ArtistRegionCategory.GLOBAL, "Hip-Hop", "English", listOf("kendrick", "kdot")),
+        entry("SZA", ArtistRegionCategory.GLOBAL, "R&B", "English"),
+        entry("Olivia Rodrigo", ArtistRegionCategory.GLOBAL, "Pop Rock", "English"),
+        entry("BTS", ArtistRegionCategory.GLOBAL, "K-Pop", "Korean", listOf("bangtan")),
+        entry("BLACKPINK", ArtistRegionCategory.GLOBAL, "K-Pop", "Korean", listOf("black pink")),
+        entry("Alan Walker", ArtistRegionCategory.GLOBAL, "Electronic / EDM", "English", listOf("walker")),
+        entry("Linkin Park", ArtistRegionCategory.GLOBAL, "Rock", "English"),
+        entry("Maroon 5", ArtistRegionCategory.GLOBAL, "Pop Rock", "English"),
+        entry("Shawn Mendes", ArtistRegionCategory.GLOBAL, "Pop", "English"),
+        entry("Adele", ArtistRegionCategory.GLOBAL, "Soul / Pop", "English"),
+        entry("Travis Scott", ArtistRegionCategory.GLOBAL, "Hip-Hop", "English"),
+        entry("Bad Bunny", ArtistRegionCategory.GLOBAL, "Latin Pop", "Spanish"),
+        entry("Harry Styles", ArtistRegionCategory.GLOBAL, "Pop Rock", "English"),
+        entry("Charlie Puth", ArtistRegionCategory.GLOBAL, "Pop", "English"),
+        entry("Selena Gomez", ArtistRegionCategory.GLOBAL, "Pop", "English"),
+        entry("ZAYN", ArtistRegionCategory.GLOBAL, "R&B / Pop", "English", listOf("zayn malik")),
+        entry("Rihanna", ArtistRegionCategory.GLOBAL, "Pop / R&B", "English")
     ).distinctBy { it.name.lowercase() }
 
     fun toDomainArtists(category: ArtistRegionCategory? = null): List<Artist> {

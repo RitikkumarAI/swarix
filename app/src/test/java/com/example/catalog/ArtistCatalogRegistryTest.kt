@@ -61,4 +61,19 @@ class ArtistCatalogRegistryTest {
         assertEquals("KK", kk?.name)
         assertEquals("KR\$NA", krsna?.name)
     }
+
+    @Test
+    fun globalPopAndInternationalChartArtistsResolveCleanly() {
+        val globalStars = listOf(
+            "Taylor Swift", "The Weeknd", "Sabrina Carpenter",
+            "Billie Eilish", "Ed Sheeran", "Bruno Mars", "BTS", "Drake"
+        )
+        for (artist in globalStars) {
+            val found = ArtistCatalogRegistry.findExactOrCloseArtist(artist)
+            assertNotNull("Expected global chart artist: $artist", found)
+            assertEquals(ArtistRegionCategory.GLOBAL, found?.category)
+        }
+        assertEquals("Taylor Swift", ArtistCatalogRegistry.findExactOrCloseArtist("taylor")?.name)
+        assertEquals("The Weeknd", ArtistCatalogRegistry.findExactOrCloseArtist("weeknd")?.name)
+    }
 }

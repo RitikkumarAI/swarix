@@ -131,6 +131,9 @@ fun SearchScreen(
     val trendingPicks = remember {
         listOf(
             Pair("India Top 50", "https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=400&auto=format&fit=crop&q=80"),
+            Pair("Global Top 50", "https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=400&auto=format&fit=crop&q=80"),
+            Pair("Spotify & Apple Hits", "https://images.unsplash.com/photo-1493225457124-a3eb161ffa5f?w=400&auto=format&fit=crop&q=80"),
+            Pair("Punjabi & Haryanvi", "https://images.unsplash.com/photo-1508700115892-45ecd05ae2ad?w=400&auto=format&fit=crop&q=80"),
             Pair("Viral Hits", "https://images.unsplash.com/photo-1470225620780-dba8ba36b745?w=400&auto=format&fit=crop&q=80"),
             Pair("New Releases", "https://images.unsplash.com/photo-1492684223066-81342ee5ff30?w=400&auto=format&fit=crop&q=80")
         )
@@ -1197,7 +1200,9 @@ fun SearchScreen(
                                 .height(130.dp)
                                 .clip(RoundedCornerShape(16.dp))
                                 .clickable {
-                                    allSongs.firstOrNull()?.let { onSongClick(it, allSongs) }
+                                    searchQuery = title
+                                    selectedFilter = "All"
+                                    onSearch(title)
                                 }
                                 .testTag("trending_${title.lowercase()}"),
                             color = colors.elevatedSurface

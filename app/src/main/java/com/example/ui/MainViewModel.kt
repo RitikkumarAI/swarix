@@ -346,6 +346,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _dailyMixes = MutableStateFlow<List<DailyMix>>(emptyList())
     val dailyMixes: StateFlow<List<DailyMix>> = _dailyMixes.asStateFlow()
 
+    private val _recommendedForYou = MutableStateFlow<List<Song>>(emptyList())
+    val recommendedForYou: StateFlow<List<Song>> = _recommendedForYou.asStateFlow()
+
     init {
         viewModelScope.launch {
             repository.initializeCatalogIfEmpty()
@@ -354,6 +357,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             // Schedule background AI metadata enrichment service for audio files
             com.example.workers.MetadataEnrichmentWorker.schedulePeriodic(application)
             com.example.workers.MetadataEnrichmentWorker.enqueueImmediate(application)
+            // Fetch live Global + India charts (JioSaavn Charts, Apple Music RSS Top 25, Audius Trending) in background
+            launch(Dispatchers.IO) {
+                repository.refreshLiveChartsCatalog()
+            }
         }
 
         playerManager.onPlaybackStartRecorded = { song, source ->
@@ -467,17 +474,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 allSongs,
                 recentlyPlayed,
                 favoriteSongs,
-                userMoods
-            ) { songs, recent, favs, moods ->
-                SmartPlaylistGenerator.generateDailyMixes(
+                userMoods,
+                _userTasteProfile
+            ) { songs, recent, favs, moods, profile ->
+                val mixes = SmartPlaylistGenerator.generateDailyMixes(
                     allSongs = songs,
                     recentlyPlayed = recent,
                     favoriteSongs = favs,
-                    preferredMoods = moods
+                    preferredMoods = moods,
+                    userProfile = profile
                 )
+                val homeRecs = if (songs.isEmpty()) {
+                    emptyList()
+                } else {
+                    SmartRecommendationEngine.getPersonalizedRecommendations(
+                        pool = songs,
+                        userProfile = profile,
+                        sessionHistory = recent,
+                        personalizationEnabled = personalizationEnabled.value,
+                        limit = 10
+                    )
+                }
+                mixes to homeRecs
             }.flowOn(Dispatchers.Default)
-                .collect { mixes ->
+                .collect { (mixes, homeRecs) ->
                     _dailyMixes.value = mixes
+                    _recommendedForYou.value = homeRecs
                 }
         }
 
@@ -589,6 +611,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun dislikeSong(song: Song) {
+        _recommendedForYou.value = _recommendedForYou.value.filterNot { it.id == song.id }
         viewModelScope.launch {
             val isNowDisliked = repository.toggleDislike(song)
             if (isNowDisliked) {
@@ -598,6 +621,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             refreshUserTasteProfile()
+        }
+    }
+
+    fun recordRecommendationClicked(seedSongId: String, recommendedSong: Song, filterMode: String = "ALL") {
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.logRecommendationFeedback(
+                seedSongId = seedSongId,
+                recommendedSongId = recommendedSong.id,
+                action = "CLICKED",
+                filterMode = filterMode
+            )
+        }
+    }
+
+    fun refreshRecommendedForYou() {
+        viewModelScope.launch(Dispatchers.Default) {
+            val songs = allSongs.value
+            if (songs.isEmpty()) return@launch
+            val fresh = SmartRecommendationEngine.getPersonalizedRecommendations(
+                pool = songs,
+                userProfile = _userTasteProfile.value,
+                sessionHistory = recentlyPlayed.value,
+                personalizationEnabled = personalizationEnabled.value,
+                limit = 10
+            )
+            if (fresh.isNotEmpty()) {
+                _recommendedForYou.value = fresh
+            }
         }
     }
 
@@ -736,8 +787,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun playSong(song: Song, customQueue: List<Song>? = null, sourceOverride: String? = null) {
-        // Lazily upgrade iTunes catalog bridge tracks to full-length 320kbps JioSaavn streams on tap
-        if (song.id.startsWith("itunes_") || song.contentUri.contains("audio-ssl.itunes.apple.com")) {
+        // Lazily upgrade iTunes/Apple bridge or unresolved online tracks to full-length streams on tap
+        if (song.id.startsWith("itunes_") ||
+            song.id.startsWith("apple_") ||
+            song.contentUri.contains("audio-ssl.itunes.apple.com") ||
+            (!song.isLocal && song.contentUri.isBlank())
+        ) {
             viewModelScope.launch {
                 val upgraded = repository.resolvePlayableSong(song)
                 playSongResolved(upgraded, customQueue, sourceOverride)
@@ -1196,7 +1251,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             allSongs = allSongs.value.shuffled(),
             recentlyPlayed = recentlyPlayed.value,
             favoriteSongs = favoriteSongs.value,
-            preferredMoods = userMoods.value
+            preferredMoods = userMoods.value,
+            userProfile = _userTasteProfile.value
         )
     }
 

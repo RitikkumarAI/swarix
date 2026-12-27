@@ -172,6 +172,11 @@ object RecommendationRankingService {
         if (isClusterClash) penalties += 45.0
         if (isMoodClash) penalties += 25.0
 
+        val baseIsEdit = baseSong != null && AudioSimilarityService.isLowQualityRemixOrEdit(baseSong)
+        if (!baseIsEdit && AudioSimilarityService.isLowQualityRemixOrEdit(candidate)) {
+            penalties += 26.0
+        }
+
         val repPenalty = AntiRepetitionService.computeRepetitionPenalty(candidate, context) * 80.0
         penalties += repPenalty
 
@@ -181,6 +186,16 @@ object RecommendationRankingService {
             if (profile.completedSongIds.contains(candidate.id)) boosts += 9.0
             if (profile.replayedSongIds.contains(candidate.id)) boosts += 11.0
             if (profile.playlistSavedSongIds.contains(candidate.id)) boosts += 8.0
+
+            val matchesSearchedArtist = candArtists.any { profile.searchedArtists.contains(it) }
+            val matchesSearchedSong = profile.searchedSongIds.contains(candidate.id)
+            if (matchesSearchedArtist || matchesSearchedSong) {
+                boosts += when (context.filter) {
+                    RecommendationFilter.DISCOVER -> 7.5
+                    RecommendationFilter.ALL -> 3.5
+                    else -> 0.0
+                }
+            }
         } else if (context.personalizationEnabled && candidate.isFavorite) {
             boosts += 10.0
         }
@@ -190,13 +205,16 @@ object RecommendationRankingService {
             candArtists,
             AudioSimilarityService.tokenizeArtists(baseSong.artist)
         ) > 0.0
+        val isKnownArtist = samePrimaryArtist || candArtists.any { profile?.topArtists?.contains(it) == true }
 
         when (context.filter) {
             RecommendationFilter.ALL -> {}
             RecommendationFilter.FAMILIAR -> {
                 if (samePrimaryArtist) boosts += 24.0
+                if (isKnownArtist) boosts += 12.0
                 if (candidate.isFavorite || profile?.completedSongIds?.contains(candidate.id) == true) boosts += 20.0
-                if (candidate.playCount > 0) boosts += 8.0
+                if (candidate.playCount > 0) boosts += 10.0
+                if (!isKnownArtist && candidate.playCount == 0 && !candidate.isFavorite) penalties += 12.0
             }
             RecommendationFilter.DISCOVER -> {
                 if (!samePrimaryArtist) boosts += 28.0
@@ -204,8 +222,10 @@ object RecommendationRankingService {
                 if (isNewArtist) boosts += 15.0
             }
             RecommendationFilter.SIMILAR_VIBE -> {
-                if (moodScore >= 0.68) boosts += 26.0
+                if (audioContentScore >= 0.45) boosts += 16.0
+                if (moodScore >= 0.65) boosts += 24.0
                 if (languageScore >= 0.9) boosts += 18.0
+                if (moodScore < 0.45) penalties += 14.0
             }
         }
 

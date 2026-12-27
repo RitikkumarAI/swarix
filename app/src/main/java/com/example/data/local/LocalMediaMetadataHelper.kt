@@ -90,10 +90,21 @@ class LocalMediaMetadataHelper(private val context: Context) {
                 return Uri.fromFile(targetFile).toString()
             }
 
-            val bitmap = BitmapFactory.decodeByteArray(pictureBytes, 0, pictureBytes.size)
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(pictureBytes, 0, pictureBytes.size, bounds)
+            val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+            var sampleSize = 1
+            while (maxDim / sampleSize > 512) {
+                sampleSize *= 2
+            }
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+            val bitmap = BitmapFactory.decodeByteArray(pictureBytes, 0, pictureBytes.size, decodeOpts)
             if (bitmap != null) {
                 FileOutputStream(targetFile).use { out ->
-                    bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)
+                    bitmap.compress(Bitmap.CompressFormat.JPEG, 85, out)
                     out.flush()
                 }
                 bitmap.recycle()

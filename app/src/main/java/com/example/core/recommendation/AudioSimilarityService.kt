@@ -154,11 +154,48 @@ object AudioSimilarityService {
     }
 
     fun tokenizeArtists(artistString: String): Set<String> {
-        return artistString.lowercase()
-            .split(Regex("[,&]|\\bfeat\\.?\\b|\\bft\\.?\\b|\\band\\b"))
+        val cleaned = artistString.lowercase()
+            .replace("(", " , ")
+            .replace(")", " ")
+        return cleaned
+            .split(Regex("[,&/]|\\bfeat\\.?\\b|\\bft\\.?\\b|\\bwith\\b|\\band\\b|\\s+x\\s+"))
             .map { it.trim() }
-            .filter { it.length >= 2 }
+            .filter { it.length >= 2 && it !in setOf("various artists", "unknown", "unknown artist") }
             .toSet()
+    }
+
+    /**
+     * Normalizes a track title into a canonical base form so re-uploads, "(From ...)",
+     * "(Lofi Mix)", "(Slowed & Reverb)", "(Unplugged)", and remixes of the same song deduplicate.
+     */
+    fun normalizeBaseTitle(title: String): String {
+        val lowered = title.lowercase().trim()
+        val stripped = lowered
+            .replace(Regex("\\((from|feat|ft|lofi|lo-fi|slowed|reverb|sped up|unplugged|acoustic|reprise|remix|version|live|extended|radio|8d)[^)]*\\)"), "")
+            .replace(Regex("\\[(from|feat|ft|lofi|lo-fi|slowed|reverb|sped up|unplugged|acoustic|reprise|remix|version|live)[^\\]]*\\]"), "")
+            .substringBefore(" - from ")
+            .substringBefore(" - unplugged")
+            .substringBefore(" - lofi")
+            .substringBefore(" - slowed")
+            .substringBefore(" - remix")
+            .replace(Regex("[^a-z0-9]"), "")
+        return stripped.ifBlank { lowered.replace(Regex("[^a-z0-9]"), "") }
+    }
+
+    /**
+     * Detects low-fidelity re-uploads/edits (8D, Slowed+Reverb, Sped Up, Ringtone, Karaoke, Mashup)
+     * that should be penalized unless the user explicitly seeded a similar edit.
+     */
+    fun isLowQualityRemixOrEdit(song: Song): Boolean {
+        val text = "${song.title} ${song.subgenre}".lowercase()
+        return text.contains("slowed") ||
+            text.contains("reverb") ||
+            text.contains("sped up") ||
+            text.contains("8d audio") ||
+            text.contains("ringtone") ||
+            text.contains("karaoke") ||
+            text.contains("mashup") ||
+            text.contains("lofi flip")
     }
 
     private fun tokenize(text: String): Set<String> {

@@ -39,20 +39,47 @@ object AntiRepetitionService {
     ): CooldownFilterResult {
         val availableCandidates = candidates
             .filter { it.isAvailable && it.contentUri.isNotBlank() }
+            .sortedBy { if (AudioSimilarityService.isLowQualityRemixOrEdit(it)) 1 else 0 }
             .distinctBy { it.id }
 
         if (availableCandidates.isEmpty()) {
             return CooldownFilterResult(emptyList(), RelaxationTier.EMERGENCY_STALE)
         }
 
+        // Deduplicate alternate re-uploads / mixes of the exact same song title when catalog has headroom
+        val titleDeduped = if (availableCandidates.size > minDesiredCount * 2) {
+            availableCandidates.distinctBy { s ->
+                val baseTitle = AudioSimilarityService.normalizeBaseTitle(s.title)
+                val primaryArtist = AudioSimilarityService.tokenizeArtists(s.artist).firstOrNull() ?: s.artist.lowercase().trim()
+                if (baseTitle.length >= 3) "${baseTitle}_$primaryArtist" else s.id
+            }
+        } else {
+            availableCandidates
+        }
+
         val dislikedIds = context.userProfile?.dislikedSongIds ?: emptySet()
-        val nonDisliked = availableCandidates.filter { !dislikedIds.contains(it.id) }
+        val nonDisliked = titleDeduped.filter { !dislikedIds.contains(it.id) }
             .ifEmpty { availableCandidates }
 
         val recent50 = context.recentHistory50Ids.take(context.cooldownConfig.strictHistoryWindow).toSet()
         val recent20 = context.recentHistory50Ids.take(context.cooldownConfig.strongPenaltyWindow).toSet()
         val recent10 = context.recentHistory50Ids.take(context.cooldownConfig.moderateHistoryWindow).toSet()
         val recent5 = context.recentHistory50Ids.take(5).toSet()
+        val queueIds = context.upcomingQueueIds
+
+        val recentBaseTitles = buildSet {
+            context.currentSong?.let {
+                AudioSimilarityService.normalizeBaseTitle(it.title).takeIf { t -> t.length >= 3 }?.let(::add)
+            }
+            context.sessionHistory.takeLast(15).forEach { s ->
+                AudioSimilarityService.normalizeBaseTitle(s.title).takeIf { t -> t.length >= 3 }?.let(::add)
+            }
+            availableCandidates.forEach { s ->
+                if (s.id in recent20 || s.id in queueIds) {
+                    AudioSimilarityService.normalizeBaseTitle(s.title).takeIf { t -> t.length >= 3 }?.let(::add)
+                }
+            }
+        }
 
         val recentSessionArtists = if (context.radioMode == RadioMode.ARTIST_RADIO) {
             emptySet() // Explicit Artist Radio allows consecutive tracks by that artist
@@ -74,13 +101,13 @@ object AntiRepetitionService {
             .filter { it.isNotBlank() && it != "swarix music" && it != "local music" }
             .toSet()
 
-        val queueIds = context.upcomingQueueIds
-
-        // Tier 1: Strict 50-song window + queue dedup + artist & album cooldowns
+        // Tier 1: Strict 50-song window + queue & base-title dedup + artist & album cooldowns
         val strict = nonDisliked.filter { song ->
+            val baseTitle = AudioSimilarityService.normalizeBaseTitle(song.title)
             song.id != currentSongId &&
                 !queueIds.contains(song.id) &&
                 !recent50.contains(song.id) &&
+                !recentBaseTitles.contains(baseTitle) &&
                 !recentSessionArtists.contains(song.artist.lowercase().trim()) &&
                 !recentAlbums.contains(song.album.lowercase().trim())
         }
@@ -88,11 +115,13 @@ object AntiRepetitionService {
             return CooldownFilterResult(strict, RelaxationTier.STRICT_50)
         }
 
-        // Tier 2: Moderate 20-song window + immediate artist cooldown + queue dedup
+        // Tier 2: Moderate 20-song window + immediate artist cooldown + base-title & queue dedup
         val moderate = nonDisliked.filter { song ->
+            val baseTitle = AudioSimilarityService.normalizeBaseTitle(song.title)
             song.id != currentSongId &&
                 !queueIds.contains(song.id) &&
                 !recent20.contains(song.id) &&
+                !recentBaseTitles.contains(baseTitle) &&
                 (immediatePrevArtist.isBlank() || !song.artist.lowercase().trim().equals(immediatePrevArtist, ignoreCase = true))
         }
         if (moderate.size >= minDesiredCount || (strict.isEmpty() && moderate.isNotEmpty())) {
@@ -145,6 +174,12 @@ object AntiRepetitionService {
 
         if (context.upcomingQueueIds.contains(candidate.id)) {
             penalty += 1.0 // Never recommend already queued songs
+        }
+
+        val currentBase = context.currentSong?.let { AudioSimilarityService.normalizeBaseTitle(it.title) }
+        val candBase = AudioSimilarityService.normalizeBaseTitle(candidate.title)
+        if (!currentBase.isNullOrBlank() && candBase.length >= 3 && candBase == currentBase) {
+            penalty += 0.90 // Avoid queueing remix/unplugged clone immediately after original
         }
 
         // Artist consecutive cooldown penalty (unless explicit Artist Radio)

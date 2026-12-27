@@ -44,14 +44,19 @@ object JioSaavnService {
     private const val TAG = "JioSaavnService"
     private const val DES_KEY = "38346591"
     private const val BASE_URL = "https://www.jiosaavn.com/api.php"
-    private const val MIRROR_API_BASE = "https://jiosaavn-api-privatecvc2.vercel.app"
+    private const val AUDIUS_API_BASE = "https://discoveryprovider.audius.co/v1"
+    private const val APPLE_RSS_BASE = "https://rss.marketingtools.apple.com/api/v2"
+    private const val CHROME_UA = "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
     private const val CACHE_TTL_MS = 3 * 60 * 1000L
     private const val ARTIST_CACHE_TTL_MS = 10 * 60 * 1000L
 
     private val client = OkHttpClient.Builder()
-        .connectTimeout(7, TimeUnit.SECONDS)
-        .readTimeout(8, TimeUnit.SECONDS)
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(12, TimeUnit.SECONDS)
         .build()
+
+    @Volatile
+    private var liveChartsCache: CachedSearch? = null
 
     private data class CachedSearch(
         val songs: List<SongEntity>,
@@ -148,6 +153,18 @@ object JioSaavnService {
         }
     }
 
+    private fun parseCleanJsonArray(raw: String): JSONArray? {
+        if (raw.isBlank()) return null
+        val startIdx = raw.indexOf('[')
+        if (startIdx < 0) return null
+        val trimmed = if (startIdx == 0) raw else raw.substring(startIdx)
+        return try {
+            JSONArray(trimmed)
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     private fun normalizeMediaUrl(rawUrl: String, preferredBitrate: String = "320"): String {
         if (rawUrl.isBlank()) return ""
         val targetSuffix = when (preferredBitrate) {
@@ -194,19 +211,38 @@ object JioSaavnService {
 
         coroutineScope {
             val primaryP1Deferred = async { fetchPrimaryResults(cleanQ, cleanQ, minOf(limit, 50), page) }
-            val mirrorDeferred = async { fetchMirrorResults(cleanQ, minOf(limit, 50), page) }
-            val page2Deferred = if (limit > 40 && page == 1) {
+            val page2Deferred = if (limit > 30 && page == 1) {
                 async { fetchPrimaryResults(cleanQ, cleanQ, 40, 2) }
+            } else null
+            val audiusDeferred = if (page == 1) {
+                async { fetchAudiusTracks(cleanQ, limit = 12) }
             } else null
 
             addUnique(primaryP1Deferred.await())
             page2Deferred?.await()?.let { addUnique(it) }
-            addUnique(mirrorDeferred.await())
 
-            // Movie / Album fallback when a Bollywood film/album name yields few direct song titles
+            // Movie / Album + Apple/iTunes bridge fallback when direct JioSaavn search yields few tracks
             if (combined.size < 20 && page == 1) {
-                val albumTracks = fetchAlbumMatchingTracks(cleanQ)
-                addUnique(albumTracks)
+                val albumDeferred = async { fetchAlbumMatchingTracks(cleanQ) }
+                val itunesGlobalDeferred = async {
+                    val usHits = fetchItunesSearchSongs(cleanQ, country = "US", limit = 10)
+                    val inHits = fetchItunesSearchSongs(cleanQ, country = "IN", limit = 8)
+                    (usHits + inHits)
+                        .distinctBy { it.title.lowercase() }
+                        .take(10)
+                        .map { track -> async { resolveSingleItunesTrackToJioSaavn(track) } }
+                        .awaitAll()
+                        .filter { !it.id.startsWith("itunes_") && !it.contentUri.contains("audio-ssl.itunes.apple.com") }
+                }
+                addUnique(albumDeferred.await())
+                addUnique(itunesGlobalDeferred.await())
+            }
+
+            // Append Audius indie/electronic/remix full-length tracks if needed or complementary
+            audiusDeferred?.await()?.let { audiusList ->
+                if (combined.size < limit) {
+                    addUnique(audiusList)
+                }
             }
         }
 
@@ -254,16 +290,20 @@ object JioSaavnService {
         val hdImage = rawImage.replace("150x150", "500x500").replace("50x50", "500x500")
 
         val moreInfo = item.optJSONObject("more_info")
+        val supports320 = !moreInfo?.optString("320kbps", "").equals("false", ignoreCase = true)
+        val bitratePref = if (supports320) "320" else "160"
         val encUrl = moreInfo?.optString("encrypted_media_url", "").orEmpty()
             .ifBlank { item.optString("encrypted_media_url", "") }
-        var audioUrl = decryptMediaUrl(encUrl)
+        var audioUrl = decryptMediaUrl(encUrl, bitratePref)
         if (audioUrl.isBlank()) {
             val preview = moreInfo?.optString("media_preview_url", "").orEmpty()
                 .ifBlank { moreInfo?.optString("vlink", "").orEmpty() }
                 .ifBlank { item.optString("media_preview_url", "") }
             if (preview.isNotBlank()) {
                 audioUrl = normalizeMediaUrl(
-                    preview.replace("preview.saavncdn.com", "aac.saavncdn.com").replace("_96_p.mp4", "_320.mp4")
+                    preview.replace("preview.saavncdn.com", "aac.saavncdn.com")
+                        .replace("_96_p.mp4", if (supports320) "_320.mp4" else "_160.mp4"),
+                    preferredBitrate = bitratePref
                 )
             }
         }
@@ -324,94 +364,145 @@ object JioSaavnService {
         )
     }
 
-    private fun fetchMirrorResults(query: String, limit: Int, page: Int): List<SongEntity> {
-        val songs = mutableListOf<SongEntity>()
-        try {
+    private fun fetchAudiusTracks(query: String, limit: Int = 15): List<SongEntity> {
+        return try {
             val encoded = URLEncoder.encode(query, "UTF-8")
-            val url = "$MIRROR_API_BASE/search/songs?query=$encoded&limit=$limit&page=$page"
-            val request = Request.Builder()
+            val url = "$AUDIUS_API_BASE/tracks/search?query=$encoded&app_name=swarix"
+            val req = Request.Builder()
                 .url(url)
+                .addHeader("User-Agent", CHROME_UA)
                 .addHeader("Accept", "application/json")
                 .build()
-
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return emptyList()
-                val body = response.body?.string() ?: return emptyList()
-                val json = parseCleanJsonObject(body) ?: return emptyList()
-                val dataObj = json.optJSONObject("data") ?: return emptyList()
-                val results: JSONArray = dataObj.optJSONArray("results") ?: return emptyList()
-
-                for (i in 0 until results.length()) {
-                    val item = results.optJSONObject(i) ?: continue
-                    parseMirrorSongObject(item, query, i)?.let { songs.add(it) }
-                }
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return emptyList()
+                parseAudiusTrackList(resp.body?.string().orEmpty(), query, limit)
             }
         } catch (e: Exception) {
-            Log.w(TAG, "Mirror JioSaavn search failed for '$query': ${e.message}")
+            Log.w(TAG, "Audius search failed for '$query': ${e.message}")
+            emptyList()
+        }
+    }
+
+    private fun fetchAudiusTrending(limit: Int = 15): List<SongEntity> {
+        return try {
+            val url = "$AUDIUS_API_BASE/tracks/trending?time=week&app_name=swarix"
+            val req = Request.Builder()
+                .url(url)
+                .addHeader("User-Agent", CHROME_UA)
+                .addHeader("Accept", "application/json")
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return emptyList()
+                parseAudiusTrackList(resp.body?.string().orEmpty(), "Global Trending", limit)
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Audius trending failed: ${e.message}")
+            emptyList()
+        }
+    }
+
+    private fun parseAudiusTrackList(body: String, contextQuery: String, limit: Int): List<SongEntity> {
+        val songs = mutableListOf<SongEntity>()
+        val json = parseCleanJsonObject(body) ?: return emptyList()
+        val data = json.optJSONArray("data") ?: return emptyList()
+        for (i in 0 until minOf(data.length(), limit)) {
+            val item = data.optJSONObject(i) ?: continue
+            val id = item.optString("id", "").trim()
+            val title = cleanHtml(item.optString("title", ""))
+            val durSec = item.optLong("duration", 0L)
+            if (id.isBlank() || title.isBlank() || durSec in 1L..44L) continue
+            val artist = cleanHtml(item.optJSONObject("user")?.optString("name", "").orEmpty())
+                .ifBlank { "Independent Artist" }
+            val artObj = item.optJSONObject("artwork")
+            val artUrl = artObj?.optString("480x480", "")
+                .orEmpty()
+                .ifBlank { artObj?.optString("1000x1000", "").orEmpty() }
+                .ifBlank { artObj?.optString("150x150", "").orEmpty() }
+            val genre = cleanHtml(item.optString("genre", "Global Pop")).ifBlank { "Global Pop" }
+            val mood = cleanHtml(item.optString("mood", "")).ifBlank { inferMoodFromQuery(contextQuery) }
+            val year = item.optString("release_date", "").take(4).toIntOrNull()
+            val plays = (item.optLong("play_count", 0L) / 1000L).toInt().coerceIn(0, 50_000)
+
+            songs.add(
+                SongEntity(
+                    id = "audius_$id",
+                    title = title,
+                    artist = artist,
+                    album = cleanHtml(item.optString("description", "").take(48)).ifBlank { "Audius Global" },
+                    durationMs = durSec * 1000L,
+                    contentUri = "$AUDIUS_API_BASE/tracks/$id/stream?app_name=swarix",
+                    artworkUri = artUrl,
+                    genre = genre,
+                    mood = mood,
+                    lyrics = "Global track: $title by $artist",
+                    isFavorite = false,
+                    playCount = plays,
+                    dateAdded = System.currentTimeMillis() - (i * 1000L),
+                    isLocal = false,
+                    language = "English",
+                    subgenre = genre,
+                    releaseYear = year,
+                    isAvailable = true
+                )
+            )
         }
         return songs
     }
 
-    private fun parseMirrorSongObject(item: JSONObject, contextQuery: String, index: Int): SongEntity? {
-        val id = item.optString("id", "").trim()
-        if (id.isBlank()) return null
-
-        val downloadArr = item.optJSONArray("downloadUrl") ?: return null
-        var bestAudioUrl = ""
-        for (qIdx in 0 until downloadArr.length()) {
-            val dObj = downloadArr.optJSONObject(qIdx) ?: continue
-            val quality = dObj.optString("quality", "")
-            val link = dObj.optString("link", dObj.optString("url", ""))
-            if (link.isNotBlank()) {
-                bestAudioUrl = link
-                if (quality.contains("320")) break
+    private fun fetchItunesSearchSongs(query: String, country: String = "US", limit: Int = 15): List<SongEntity> {
+        val songs = mutableListOf<SongEntity>()
+        try {
+            val encoded = URLEncoder.encode(query, "UTF-8")
+            val url = "https://itunes.apple.com/search?term=$encoded&country=$country&entity=song&limit=$limit"
+            val req = Request.Builder()
+                .url(url)
+                .addHeader("User-Agent", CHROME_UA)
+                .addHeader("Accept", "application/json")
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return emptyList()
+                val json = parseCleanJsonObject(resp.body?.string().orEmpty()) ?: return emptyList()
+                val results = json.optJSONArray("results") ?: return emptyList()
+                for (i in 0 until results.length()) {
+                    val item = results.optJSONObject(i) ?: continue
+                    val trackId = item.optLong("trackId", 0L)
+                    val title = cleanHtml(item.optString("trackName", ""))
+                    val credit = cleanHtml(item.optString("artistName", ""))
+                    val previewUrl = item.optString("previewUrl", "").trim()
+                    if (trackId == 0L || title.isBlank() || credit.isBlank() || previewUrl.isBlank()) continue
+                    val album = cleanHtml(item.optString("collectionName", "Single"))
+                    val art = item.optString("artworkUrl100", "").replace("100x100", "500x500")
+                    val durMs = item.optLong("trackTimeMillis", 210_000L).coerceAtLeast(30_000L)
+                    val year = item.optString("releaseDate", "").take(4).toIntOrNull()
+                    val genre = cleanHtml(item.optString("primaryGenreName", "Pop")).ifBlank { "Pop" }
+                    songs.add(
+                        SongEntity(
+                            id = "itunes_$trackId",
+                            title = title,
+                            artist = credit,
+                            album = album,
+                            durationMs = durMs,
+                            contentUri = previewUrl,
+                            artworkUri = art,
+                            genre = genre,
+                            mood = inferMoodFromQuery(query),
+                            lyrics = "Verified catalog track: $title by $credit ($album)",
+                            isFavorite = false,
+                            playCount = 0,
+                            dateAdded = System.currentTimeMillis() - (i * 1000L),
+                            isLocal = false,
+                            language = if (country == "IN") "Hindi" else "English",
+                            subgenre = genre,
+                            releaseYear = year,
+                            isAvailable = true
+                        )
+                    )
+                }
             }
+        } catch (e: Exception) {
+            Log.w(TAG, "iTunes song search failed ($country) for '$query': ${e.message}")
         }
-        if (bestAudioUrl.isBlank()) return null
-
-        val title = cleanHtml(item.optString("name", item.optString("title", "Unknown Track")))
-        val artist = cleanHtml(item.optString("primaryArtists", "Various Artists").ifBlank { "Various Artists" })
-        val albumObj = item.optJSONObject("album")
-        val album = cleanHtml(albumObj?.optString("name", "Swarix Music") ?: "Swarix Music")
-        val imageArr = item.optJSONArray("image")
-        var bestArt = ""
-        if (imageArr != null) {
-            for (imgIdx in 0 until imageArr.length()) {
-                val iObj = imageArr.optJSONObject(imgIdx) ?: continue
-                val link = iObj.optString("link", iObj.optString("url", ""))
-                if (link.isNotBlank()) bestArt = link
-            }
-        }
-        val durationSec = item.optString("duration", "").toLongOrNull() ?: item.optLong("duration", 0L)
-        if (durationSec in 1L..44L) return null
-        val rawPlays = item.optLong("playCount", 0L).let { if (it > 0L) it else item.optString("playCount", "").toLongOrNull() ?: 0L }
-        val scaledPopularity = (rawPlays / 10_000L).toInt().coerceIn(0, 50_000)
-        val apiLanguage = normalizeApiLanguage(item.optString("language", ""))
-        val year = item.optString("year", "").toIntOrNull()
-        val label = cleanHtml(item.optString("label", ""))
-        val inferredGenre = inferGenreFromQueryAndLang(contextQuery, apiLanguage, label)
-        val inferredMood = inferMoodFromQuery(contextQuery)
-
-        return SongEntity(
-            id = "online_$id",
-            title = title,
-            artist = artist,
-            album = album,
-            durationMs = durationSec * 1000L,
-            contentUri = normalizeMediaUrl(bestAudioUrl),
-            artworkUri = bestArt.replace("150x150", "500x500"),
-            genre = inferredGenre,
-            mood = inferredMood,
-            lyrics = "Streaming track: $title by $artist ($album)",
-            isFavorite = false,
-            playCount = scaledPopularity,
-            dateAdded = System.currentTimeMillis() - (index * 1000L),
-            isLocal = false,
-            language = apiLanguage,
-            subgenre = inferredGenre,
-            releaseYear = year,
-            isAvailable = true
-        )
+        return songs
     }
 
     private fun fetchAlbumMatchingTracks(query: String): List<SongEntity> {
@@ -480,7 +571,7 @@ object JioSaavnService {
             return t.lowercase()
                 .substringBefore("(from")
                 .substringBefore("[from")
-                .replace(Regex("[^a-z0-9]"), "")
+                .replace(Regex("[^\\p{L}\\p{N}]"), "")
                 .trim()
         }
 
@@ -499,46 +590,47 @@ object JioSaavnService {
 
         coroutineScope {
             val jioArtistDeferred = async { findBestJioSaavnArtist(cleanName) }
-            val iTunesTracksDeferred = async { fetchItunesArtistTracks(cleanName, limit = 100) }
+            val iTunesTracksDeferred = async { fetchItunesArtistTracks(cleanName, limit = 80) }
             val iTunesAlbumsDeferred = async { fetchItunesArtistAlbums(cleanName, limit = 25) }
             val publicPlaylistsDeferred = async { fetchArtistPublicPlaylists(cleanName) }
-            val directQueryDeferred = async {
+            val directP1Deferred = async {
                 fetchPrimaryResults(cleanName, cleanName, 40, 1)
+                    .filter { matchesArtistCredit(it.artist, cleanName) }
+            }
+            val directP2Deferred = async {
+                fetchPrimaryResults(cleanName, cleanName, 40, 2)
                     .filter { matchesArtistCredit(it.artist, cleanName) }
             }
 
             val bestArtist = jioArtistDeferred.await()
             if (bestArtist != null) {
                 artistArtwork = bestArtist.second
-                // Fetch 4 pages of artist songs + top 2 pages of artist albums in parallel
-                val pageDeferreds = (1..4).map { p ->
-                    async { fetchJioSaavnArtistSongsPage(bestArtist.first, cleanName, p) }
-                }
-                val artistAlbumsDeferred = async { fetchJioSaavnArtistAlbums(bestArtist.first, cleanName) }
-
-                pageDeferreds.awaitAll().flatten().forEach { addSongUnique(it) }
-                val fetchedAlbums = artistAlbumsDeferred.await()
-                albumsList.addAll(fetchedAlbums)
-                fetchedAlbums.flatMap { it.tracks }.forEach { addSongUnique(it) }
+                val pageDetails = fetchJioSaavnArtistPageDetails(bestArtist.first, cleanName, page = 0)
+                pageDetails.songs.forEach { addSongUnique(it) }
+                albumsList.addAll(pageDetails.albums)
+                pageDetails.albums.flatMap { it.tracks }.forEach { addSongUnique(it) }
+                playlistsList.addAll(pageDetails.playlists)
+                pageDetails.playlists.flatMap { it.tracks }.forEach { addSongUnique(it) }
             }
 
-            directQueryDeferred.await().forEach { addSongUnique(it) }
+            directP1Deferred.await().forEach { addSongUnique(it) }
+            directP2Deferred.await().forEach { addSongUnique(it) }
 
             val publicPlaylists = publicPlaylistsDeferred.await()
             playlistsList.addAll(publicPlaylists)
             publicPlaylists.flatMap { it.tracks }.forEach { addSongUnique(it) }
 
-            // Bridge iTunes verified tracks (handles artists delisted from JioSaavn index such as Atif Aslam / RFAK)
+            // Bridge iTunes verified tracks (handles masked Indian artists & Global Spotify/Apple stars)
             val iTunesTracks = iTunesTracksDeferred.await()
             val unresolvedForBridge = iTunesTracks.filter { track ->
                 val tKey = normTitleKey(track.title)
                 tKey.isNotBlank() && !seenTitleKeys.contains(tKey)
             }
 
-            // Resolve full-length 320kbps JioSaavn streams for missing iTunes catalog tracks in bounded batches;
+            // Resolve full-length 320kbps JioSaavn / Audius streams in bounded batches;
             // NEVER serve raw 30-second iTunes previews pretending to be full songs.
-            val bridgeTargets = unresolvedForBridge.take(15)
-            for (chunk in bridgeTargets.chunked(5)) {
+            val bridgeTargets = unresolvedForBridge.take(24)
+            for (chunk in bridgeTargets.chunked(6)) {
                 val bridgedSongs = chunk.map { itunesSong ->
                     async { resolveSingleItunesTrackToJioSaavn(itunesSong) }
                 }.awaitAll()
@@ -605,13 +697,14 @@ object JioSaavnService {
     }
 
     /**
-     * Upgrades an iTunes catalog discovery entry to a full-length 320kbps JioSaavn stream on demand.
+     * Upgrades an iTunes/Apple discovery track or stale stream URL to a verified full-length
+     * JioSaavn / Audius stream on demand.
      */
     suspend fun resolvePlayableSong(song: com.example.core.model.Song): com.example.core.model.Song = withContext(Dispatchers.IO) {
-        if (!song.id.startsWith("itunes_") && !song.contentUri.contains("audio-ssl.itunes.apple.com")) {
-            return@withContext song
-        }
-        val cleanTitle = song.title.substringBefore("(From").substringBefore("[From").trim()
+        if (song.isLocal) return@withContext song
+        val needsUpgrade = song.id.startsWith("itunes_") ||
+            song.contentUri.contains("audio-ssl.itunes.apple.com") ||
+            song.contentUri.isBlank()
         val fakeEntity = SongEntity(
             id = song.id,
             title = song.title,
@@ -633,7 +726,10 @@ object JioSaavnService {
             isAvailable = song.isAvailable
         )
         val resolved = resolveSingleItunesTrackToJioSaavn(fakeEntity)
-        if (resolved.contentUri.isNotBlank() && resolved.contentUri != song.contentUri) {
+        if (resolved.contentUri.isNotBlank() &&
+            !resolved.contentUri.contains("audio-ssl.itunes.apple.com") &&
+            (needsUpgrade || resolved.contentUri != song.contentUri)
+        ) {
             song.copy(
                 contentUri = resolved.contentUri,
                 durationMs = maxOf(song.durationMs, resolved.durationMs),
@@ -648,48 +744,54 @@ object JioSaavnService {
         val cleanTitle = itunesSong.title
             .substringBefore("(From")
             .substringBefore("[From")
+            .substringBefore("(feat.")
             .substringBefore(" - ")
             .trim()
+        val mainArtist = itunesSong.artist
+            .split(",", "&", "feat.", "ft.", " x ")
+            .firstOrNull()?.trim().orEmpty()
         val albumClean = itunesSong.album
             .substringBefore("(Original")
             .substringBefore(" - Single")
             .trim()
+        val queryWithArtist = if (mainArtist.isNotBlank()) "$cleanTitle $mainArtist" else cleanTitle
         val queryWithAlbum = if (albumClean.isNotBlank() && !albumClean.equals(cleanTitle, ignoreCase = true)) {
             "$cleanTitle $albumClean"
         } else {
-            cleanTitle
+            queryWithArtist
         }
 
-        val primaryCandidates = fetchPrimaryResults(queryWithAlbum, itunesSong.artist, 8, 1)
-        val candidates = if (primaryCandidates.isNotEmpty()) {
-            primaryCandidates
-        } else {
-            (fetchMirrorResults(queryWithAlbum, 8, 1) +
-                fetchPrimaryResults(cleanTitle, itunesSong.artist, 8, 1))
-                .distinctBy { it.id }
-        }
+        val candidates = (
+            fetchPrimaryResults(queryWithArtist, itunesSong.artist, 8, 1) +
+                (if (queryWithAlbum != queryWithArtist) fetchPrimaryResults(queryWithAlbum, itunesSong.artist, 6, 1) else emptyList()) +
+                fetchPrimaryResults(cleanTitle, itunesSong.artist, 8, 1)
+            ).distinctBy { it.id }
 
         val normItunesTitle = cleanTitle.lowercase()
-            .replace(Regex("[^a-z0-9]"), "")
+            .replace(Regex("[^\\p{L}\\p{N}]"), "")
+        val artistFirstWord = mainArtist.split(" ").firstOrNull().orEmpty()
+
         val match = candidates.firstOrNull { cand ->
             val ct = cand.title.lowercase()
             val normCand = ct.substringBefore("(from")
                 .substringBefore("[from")
                 .substringBefore(" - from")
-                .replace(Regex("[^a-z0-9]"), "")
+                .replace(Regex("[^\\p{L}\\p{N}]"), "")
             val fullLengthOk = cand.durationMs <= 0L || cand.durationMs >= 60_000L
             val junkVersion = ct.contains("instrumental") || ct.contains("karaoke") ||
-                ct.contains("mashup") || ct.contains("8d") || ct.contains("ringtone")
-            val artistOk = itunesSong.artist.isBlank() ||
-                cand.artist.contains(itunesSong.artist.split(" ").firstOrNull().orEmpty(), ignoreCase = true) ||
+                ct.contains("mashup") || ct.contains("8d audio") || ct.contains("ringtone") ||
+                ct.contains("slowed") || ct.contains("reverb") || ct.contains("lofi")
+            val artistOk = artistFirstWord.isBlank() ||
+                cand.artist.contains(artistFirstWord, ignoreCase = true) ||
+                cand.artist.contains(mainArtist, ignoreCase = true) ||
                 normCand == normItunesTitle
             fullLengthOk && !junkVersion && artistOk &&
                 (normCand == normItunesTitle ||
-                    (normItunesTitle.length >= 4 && normCand.startsWith(normItunesTitle) && normCand.length <= normItunesTitle.length + 12))
+                    (normItunesTitle.length >= 4 && normCand.startsWith(normItunesTitle) && normCand.length <= normItunesTitle.length + 14))
         }
 
-        return if (match != null && match.contentUri.isNotBlank() && !match.contentUri.contains("audio-ssl.itunes.apple.com")) {
-            match.copy(
+        if (match != null && match.contentUri.isNotBlank() && !match.contentUri.contains("audio-ssl.itunes.apple.com")) {
+            return match.copy(
                 title = itunesSong.title.ifBlank { match.title },
                 artist = itunesSong.artist.ifBlank { match.artist },
                 album = itunesSong.album.ifBlank { match.album },
@@ -697,6 +799,20 @@ object JioSaavnService {
                 artworkUri = itunesSong.artworkUri.ifBlank { match.artworkUri },
                 language = itunesSong.language.ifBlank { match.language },
                 releaseYear = itunesSong.releaseYear ?: match.releaseYear
+            )
+        }
+
+        // Secondary full-length fallback: Audius verified streaming catalog
+        val audiusMatch = fetchAudiusTracks(queryWithArtist, limit = 6).firstOrNull { cand ->
+            val normCand = cand.title.lowercase().replace(Regex("[^\\p{L}\\p{N}]"), "")
+            cand.durationMs >= 60_000L && (normCand == normItunesTitle || (normItunesTitle.length >= 4 && normCand.contains(normItunesTitle)))
+        }
+        return if (audiusMatch != null) {
+            audiusMatch.copy(
+                title = itunesSong.title.ifBlank { audiusMatch.title },
+                artist = itunesSong.artist.ifBlank { audiusMatch.artist },
+                artworkUri = itunesSong.artworkUri.ifBlank { audiusMatch.artworkUri },
+                language = itunesSong.language.ifBlank { audiusMatch.language }
             )
         } else {
             itunesSong
@@ -730,54 +846,102 @@ object JioSaavnService {
         }
     }
 
-    private fun fetchJioSaavnArtistSongsPage(artistId: String, artistName: String, page: Int): List<SongEntity> {
+    private fun fetchJioSaavnArtistPageDetails(
+        artistId: String,
+        artistName: String,
+        page: Int = 0
+    ): ArtistCompleteCatalog {
         val songs = mutableListOf<SongEntity>()
+        val albums = mutableListOf<RemoteArtistAlbum>()
+        val playlists = mutableListOf<RemoteArtistPlaylist>()
+        var artUri = ""
         try {
-            val url = "$MIRROR_API_BASE/artists/$artistId/songs?page=$page"
-            val req = Request.Builder().url(url).addHeader("Accept", "application/json").build()
+            val url = "$BASE_URL?__call=artist.getArtistPageDetails&artistId=$artistId&n_song=50&n_album=15&page=$page&_format=json&_marker=0&api_version=4&ctx=web6dot0"
+            val req = Request.Builder()
+                .url(url)
+                .addHeader("User-Agent", CHROME_UA)
+                .addHeader("Accept", "application/json")
+                .build()
             client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return emptyList()
-                val json = parseCleanJsonObject(resp.body?.string().orEmpty()) ?: return emptyList()
-                val dataObj = json.optJSONObject("data") ?: return emptyList()
-                val results = dataObj.optJSONArray("results") ?: return emptyList()
-                for (i in 0 until results.length()) {
-                    val item = results.optJSONObject(i) ?: continue
-                    parseMirrorSongObject(item, artistName, (page - 1) * 10 + i)?.let { songs.add(it) }
+                if (!resp.isSuccessful) {
+                    return ArtistCompleteCatalog(artistName, "", emptyList(), emptyList(), emptyList())
+                }
+                val json = parseCleanJsonObject(resp.body?.string().orEmpty())
+                    ?: return ArtistCompleteCatalog(artistName, "", emptyList(), emptyList(), emptyList())
+                artUri = upgradePortraitResolution(json.optString("image", ""))
+
+                val topSongsArr = json.optJSONArray("topSongs")
+                    ?: json.optJSONObject("topSongs")?.optJSONArray("songs")
+                if (topSongsArr != null) {
+                    for (i in 0 until topSongsArr.length()) {
+                        val sObj = topSongsArr.optJSONObject(i) ?: continue
+                        parsePrimarySongItem(sObj, artistName, i)?.let { songs.add(it) }
+                    }
+                }
+
+                val albumsArr = json.optJSONArray("topAlbums")
+                    ?: json.optJSONObject("topAlbums")?.optJSONArray("albums")
+                if (albumsArr != null) {
+                    for (i in 0 until minOf(albumsArr.length(), 8)) {
+                        val aObj = albumsArr.optJSONObject(i) ?: continue
+                        val aId = aObj.optString("id", "").trim()
+                        val aTitle = cleanHtml(aObj.optString("title", ""))
+                        if (aId.isBlank() || aTitle.isBlank()) continue
+                        val aArt = upgradePortraitResolution(aObj.optString("image", ""))
+                        val tracks = fetchAlbumDetailsById(aId, artistName)
+                        albums.add(RemoteArtistAlbum(aId, aTitle, aArt, tracks))
+                    }
+                }
+
+                val plArr = json.optJSONArray("dedicated_artist_playlist")
+                    ?: json.optJSONArray("featured_artist_playlist")
+                if (plArr != null) {
+                    for (i in 0 until minOf(plArr.length(), 3)) {
+                        val pObj = plArr.optJSONObject(i) ?: continue
+                        val pid = pObj.optString("id", "").trim()
+                        if (pid.isBlank()) continue
+                        fetchPlaylistDetailsBundle(pid, artistName)?.let { playlists.add(it) }
+                    }
                 }
             }
         } catch (e: Exception) {
-            Log.w(TAG, "Artist songs page $page failed for $artistId: ${e.message}")
+            Log.w(TAG, "Native artist page details failed for $artistId ($artistName): ${e.message}")
         }
-        return songs
+        return ArtistCompleteCatalog(artistName, artUri, songs, albums, playlists)
     }
 
-    private fun fetchJioSaavnArtistAlbums(artistId: String, artistName: String): List<RemoteArtistAlbum> {
-        val albums = mutableListOf<RemoteArtistAlbum>()
-        try {
-            val url = "$MIRROR_API_BASE/artists/$artistId/albums?page=1"
-            val req = Request.Builder().url(url).addHeader("Accept", "application/json").build()
+    private fun fetchPlaylistDetailsBundle(playlistId: String, contextQuery: String): RemoteArtistPlaylist? {
+        return try {
+            val detailUrl = "$BASE_URL?__call=playlist.getDetails&_format=json&_marker=0&api_version=4&ctx=android&listid=$playlistId"
+            val req = Request.Builder()
+                .url(detailUrl)
+                .addHeader("User-Agent", CHROME_UA)
+                .addHeader("Accept", "application/json")
+                .build()
             client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return emptyList()
-                val json = parseCleanJsonObject(resp.body?.string().orEmpty()) ?: return emptyList()
-                val results = json.optJSONObject("data")?.optJSONArray("results") ?: return emptyList()
-                for (i in 0 until minOf(results.length(), 8)) {
-                    val albObj = results.optJSONObject(i) ?: continue
-                    val albId = albObj.optString("id", "").trim()
-                    val albTitle = cleanHtml(albObj.optString("name", ""))
-                    if (albId.isBlank() || albTitle.isBlank()) continue
-                    val imageArr = albObj.optJSONArray("image")
-                    var albArt = ""
-                    if (imageArr != null && imageArr.length() > 0) {
-                        albArt = imageArr.optJSONObject(imageArr.length() - 1)?.optString("link", "").orEmpty()
-                    }
-                    val albTracks = fetchAlbumDetailsById(albId, artistName)
-                    albums.add(RemoteArtistAlbum(albId, albTitle, albArt.replace("150x150", "500x500"), albTracks))
+                if (!resp.isSuccessful) return null
+                val json = parseCleanJsonObject(resp.body?.string().orEmpty()) ?: return null
+                val plTitle = cleanHtml(json.optString("title", contextQuery)).ifBlank { contextQuery }
+                val plArt = upgradePortraitResolution(json.optString("image", ""))
+                val listArr = json.optJSONArray("list") ?: return null
+                val tracks = mutableListOf<SongEntity>()
+                for (j in 0 until listArr.length()) {
+                    val sItem = listArr.optJSONObject(j) ?: continue
+                    parsePrimarySongItem(sItem, contextQuery, j)?.let { tracks.add(it) }
                 }
+                if (tracks.isEmpty()) return null
+                RemoteArtistPlaylist(
+                    id = "online_pl_$playlistId",
+                    title = plTitle,
+                    description = "Verified Chart Playlist • ${tracks.size} songs",
+                    coverUri = plArt,
+                    tracks = tracks
+                )
             }
         } catch (e: Exception) {
-            Log.w(TAG, "Artist albums fetch failed for $artistId: ${e.message}")
+            Log.w(TAG, "Playlist detail failed for $playlistId: ${e.message}")
+            null
         }
-        return albums
     }
 
     private fun fetchAlbumDetailsById(albumId: String, contextQuery: String): List<SongEntity> {
@@ -856,98 +1020,117 @@ object JioSaavnService {
         return playlists
     }
 
-    private fun fetchItunesArtistTracks(artistName: String, limit: Int = 100): List<SongEntity> {
+    private fun fetchItunesArtistTracks(artistName: String, limit: Int = 80): List<SongEntity> {
         val songs = mutableListOf<SongEntity>()
-        try {
-            val encoded = URLEncoder.encode(artistName, "UTF-8")
-            val url = "https://itunes.apple.com/search?term=$encoded&country=IN&entity=song&limit=$limit"
-            val req = Request.Builder().url(url).addHeader("Accept", "application/json").build()
-            val nameTokens = artistName.lowercase().split(" ").filter { it.length >= 2 }
-            client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return emptyList()
-                val json = parseCleanJsonObject(resp.body?.string().orEmpty()) ?: return emptyList()
-                val results = json.optJSONArray("results") ?: return emptyList()
-                for (i in 0 until results.length()) {
-                    val item = results.optJSONObject(i) ?: continue
-                    val credit = cleanHtml(item.optString("artistName", ""))
-                    if (!credit.contains(artistName, ignoreCase = true) &&
-                        !(nameTokens.isNotEmpty() && nameTokens.all { credit.lowercase().contains(it) })
-                    ) {
-                        continue
-                    }
-                    val trackId = item.optLong("trackId", 0L)
-                    val title = cleanHtml(item.optString("trackName", ""))
-                    if (trackId == 0L || title.isBlank()) continue
-                    val previewUrl = item.optString("previewUrl", "").trim()
-                    if (previewUrl.isBlank()) continue
-                    val album = cleanHtml(item.optString("collectionName", "Single"))
-                    val art = item.optString("artworkUrl100", "").replace("100x100", "500x500")
-                    val durMs = item.optLong("trackTimeMillis", 240_000L).coerceAtLeast(30_000L)
-                    val year = item.optString("releaseDate", "").take(4).toIntOrNull()
-                    val genre = cleanHtml(item.optString("primaryGenreName", "Bollywood")).ifBlank { "Bollywood" }
+        val seenIds = mutableSetOf<Long>()
+        val countries = listOf("IN", "US")
+        val nameTokens = artistName.lowercase().split(" ").filter { it.length >= 2 }
+        for (country in countries) {
+            try {
+                val encoded = URLEncoder.encode(artistName, "UTF-8")
+                val url = "https://itunes.apple.com/search?term=$encoded&country=$country&entity=song&limit=${minOf(limit, 50)}"
+                val req = Request.Builder()
+                    .url(url)
+                    .addHeader("User-Agent", CHROME_UA)
+                    .addHeader("Accept", "application/json")
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use
+                    val json = parseCleanJsonObject(resp.body?.string().orEmpty()) ?: return@use
+                    val results = json.optJSONArray("results") ?: return@use
+                    for (i in 0 until results.length()) {
+                        val item = results.optJSONObject(i) ?: continue
+                        val credit = cleanHtml(item.optString("artistName", ""))
+                        if (!credit.contains(artistName, ignoreCase = true) &&
+                            !(nameTokens.isNotEmpty() && nameTokens.all { credit.lowercase().contains(it) })
+                        ) {
+                            continue
+                        }
+                        val trackId = item.optLong("trackId", 0L)
+                        val title = cleanHtml(item.optString("trackName", ""))
+                        if (trackId == 0L || title.isBlank() || !seenIds.add(trackId)) continue
+                        val previewUrl = item.optString("previewUrl", "").trim()
+                        if (previewUrl.isBlank()) continue
+                        val album = cleanHtml(item.optString("collectionName", "Single"))
+                        val art = item.optString("artworkUrl100", "").replace("100x100", "500x500")
+                        val durMs = item.optLong("trackTimeMillis", 240_000L).coerceAtLeast(30_000L)
+                        val year = item.optString("releaseDate", "").take(4).toIntOrNull()
+                        val genre = cleanHtml(item.optString("primaryGenreName", if (country == "US") "Pop" else "Bollywood"))
+                            .ifBlank { if (country == "US") "Pop" else "Bollywood" }
 
-                    songs.add(
-                        SongEntity(
-                            id = "itunes_$trackId",
-                            title = title,
-                            artist = credit,
-                            album = album,
-                            durationMs = durMs,
-                            contentUri = previewUrl,
-                            artworkUri = art,
-                            genre = genre,
-                            mood = "Chill",
-                            lyrics = "Verified catalog track: $title by $credit ($album)",
-                            isFavorite = false,
-                            playCount = 0,
-                            dateAdded = System.currentTimeMillis() - (i * 1000L),
-                            isLocal = false,
-                            language = if (genre.contains("Punjabi", true)) "Punjabi"
-                            else if (genre.contains("Tamil", true)) "Tamil"
-                            else if (genre.contains("Telugu", true)) "Telugu"
-                            else "Hindi",
-                            subgenre = genre,
-                            releaseYear = year,
-                            isAvailable = true
+                        songs.add(
+                            SongEntity(
+                                id = "itunes_$trackId",
+                                title = title,
+                                artist = credit,
+                                album = album,
+                                durationMs = durMs,
+                                contentUri = previewUrl,
+                                artworkUri = art,
+                                genre = genre,
+                                mood = "Chill",
+                                lyrics = "Verified catalog track: $title by $credit ($album)",
+                                isFavorite = false,
+                                playCount = 0,
+                                dateAdded = System.currentTimeMillis() - (i * 1000L),
+                                isLocal = false,
+                                language = when {
+                                    genre.contains("Punjabi", true) -> "Punjabi"
+                                    genre.contains("Tamil", true) -> "Tamil"
+                                    genre.contains("Telugu", true) -> "Telugu"
+                                    country == "US" && !genre.contains("Hindi", true) -> "English"
+                                    else -> "Hindi"
+                                },
+                                subgenre = genre,
+                                releaseYear = year,
+                                isAvailable = true
+                            )
                         )
-                    )
+                    }
                 }
+            } catch (e: Exception) {
+                Log.w(TAG, "iTunes artist track fetch ($country) failed for '$artistName': ${e.message}")
             }
-        } catch (e: Exception) {
-            Log.w(TAG, "iTunes artist track fetch failed for '$artistName': ${e.message}")
         }
         return songs
     }
 
     private fun fetchItunesArtistAlbums(artistName: String, limit: Int = 25): List<RemoteArtistAlbum> {
         val albums = mutableListOf<RemoteArtistAlbum>()
-        try {
-            val encoded = URLEncoder.encode(artistName, "UTF-8")
-            val url = "https://itunes.apple.com/search?term=$encoded&country=IN&entity=album&limit=$limit"
-            val req = Request.Builder().url(url).addHeader("Accept", "application/json").build()
-            val nameTokens = artistName.lowercase().split(" ").filter { it.length >= 2 }
-            client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return emptyList()
-                val json = parseCleanJsonObject(resp.body?.string().orEmpty()) ?: return emptyList()
-                val results = json.optJSONArray("results") ?: return emptyList()
-                for (i in 0 until results.length()) {
-                    val item = results.optJSONObject(i) ?: continue
-                    val credit = cleanHtml(item.optString("artistName", ""))
-                    if (!credit.contains(artistName, ignoreCase = true) &&
-                        !(nameTokens.isNotEmpty() && nameTokens.all { credit.lowercase().contains(it) })
-                    ) {
-                        continue
-                    }
-                    val colId = item.optLong("collectionId", 0L).toString()
-                    val colName = cleanHtml(item.optString("collectionName", ""))
-                    val art = item.optString("artworkUrl100", "").replace("100x100", "500x500")
-                    if (colName.isNotBlank()) {
-                        albums.add(RemoteArtistAlbum(colId, colName, art, emptyList()))
+        val seenNames = mutableSetOf<String>()
+        val nameTokens = artistName.lowercase().split(" ").filter { it.length >= 2 }
+        for (country in listOf("IN", "US")) {
+            try {
+                val encoded = URLEncoder.encode(artistName, "UTF-8")
+                val url = "https://itunes.apple.com/search?term=$encoded&country=$country&entity=album&limit=$limit"
+                val req = Request.Builder()
+                    .url(url)
+                    .addHeader("User-Agent", CHROME_UA)
+                    .addHeader("Accept", "application/json")
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use
+                    val json = parseCleanJsonObject(resp.body?.string().orEmpty()) ?: return@use
+                    val results = json.optJSONArray("results") ?: return@use
+                    for (i in 0 until results.length()) {
+                        val item = results.optJSONObject(i) ?: continue
+                        val credit = cleanHtml(item.optString("artistName", ""))
+                        if (!credit.contains(artistName, ignoreCase = true) &&
+                            !(nameTokens.isNotEmpty() && nameTokens.all { credit.lowercase().contains(it) })
+                        ) {
+                            continue
+                        }
+                        val colId = item.optLong("collectionId", 0L).toString()
+                        val colName = cleanHtml(item.optString("collectionName", ""))
+                        val art = item.optString("artworkUrl100", "").replace("100x100", "500x500")
+                        if (colName.isNotBlank() && seenNames.add(colName.lowercase())) {
+                            albums.add(RemoteArtistAlbum(colId, colName, art, emptyList()))
+                        }
                     }
                 }
+            } catch (e: Exception) {
+                Log.w(TAG, "iTunes artist album fetch ($country) failed for '$artistName': ${e.message}")
             }
-        } catch (e: Exception) {
-            Log.w(TAG, "iTunes artist album fetch failed for '$artistName': ${e.message}")
         }
         return albums
     }
@@ -980,6 +1163,9 @@ object JioSaavnService {
             "marathi" -> "Marathi"
             "bengali", "bangla" -> "Bengali"
             "gujarati" -> "Gujarati"
+            "korean" -> "Korean"
+            "spanish" -> "Spanish"
+            "japanese" -> "Japanese"
             "instrumental" -> "Instrumental"
             else -> rawLang.trim().replaceFirstChar { it.uppercase() }
         }
@@ -1025,7 +1211,11 @@ object JioSaavnService {
     }
 
     suspend fun getTrendingSongs(limit: Int = 25): List<SongEntity> {
-        val trendingQueries = listOf("trending hindi songs", "top bollywood hits", "punjabi top hits")
+        val liveCharts = fetchLiveChartsAndTrending()
+        if (liveCharts.isNotEmpty()) {
+            return liveCharts.take(limit)
+        }
+        val trendingQueries = listOf("trending hindi songs", "global top 50 english", "punjabi top hits")
         for (q in trendingQueries) {
             val results = searchSongs(q, limit)
             if (results.isNotEmpty()) {
@@ -1033,6 +1223,210 @@ object JioSaavnService {
             }
         }
         return emptyList()
+    }
+
+    /**
+     * Fetches real-time curated charts from:
+     * - JioSaavn Official Charts (`content.getCharts` + `webapi.getLaunchData`)
+     * - Apple Music Top 25 India & Global US RSS Charts bridged to full-length 320kbps streams
+     * - Audius Global Trending tracks
+     */
+    suspend fun fetchLiveChartsAndTrending(): List<SongEntity> = withContext(Dispatchers.IO) {
+        liveChartsCache?.let { cached ->
+            if ((System.currentTimeMillis() - cached.timestampMs) < ARTIST_CACHE_TTL_MS && cached.songs.isNotEmpty()) {
+                return@withContext cached.songs
+            }
+        }
+
+        val combined = mutableListOf<SongEntity>()
+        val seenIds = mutableSetOf<String>()
+        val seenTitleKeys = mutableSetOf<String>()
+
+        fun addUniqueChartSongs(songs: List<SongEntity>) {
+            for (s in songs) {
+                val key = s.title.lowercase().replace(Regex("[^\\p{L}\\p{N}]"), "")
+                if (seenIds.add(s.id) && (key.isBlank() || seenTitleKeys.add(key))) {
+                    combined.add(s)
+                }
+            }
+        }
+
+        coroutineScope {
+            val saavnChartsDeferred = async {
+                val result = mutableListOf<SongEntity>()
+                try {
+                    val url = "$BASE_URL?__call=content.getCharts&_format=json&_marker=0&api_version=4&ctx=android"
+                    val req = Request.Builder().url(url).addHeader("User-Agent", CHROME_UA).build()
+                    val chartMetaList = mutableListOf<Pair<String, String>>()
+                    client.newCall(req).execute().use { resp ->
+                        if (resp.isSuccessful) {
+                            val arr = parseCleanJsonArray(resp.body?.string().orEmpty())
+                            if (arr != null) {
+                                for (i in 0 until minOf(arr.length(), 6)) {
+                                    val cObj = arr.optJSONObject(i) ?: continue
+                                    val cid = cObj.optString("id", "").trim()
+                                    val cTitle = cleanHtml(cObj.optString("title", "Top Charts"))
+                                    if (cid.isNotBlank()) chartMetaList.add(cid to cTitle)
+                                }
+                            }
+                        }
+                    }
+                    chartMetaList.map { (cid, cTitle) ->
+                        async { fetchPlaylistDetailsBundle(cid, cTitle)?.tracks.orEmpty().take(15) }
+                    }.awaitAll().flatten().let { result.addAll(it) }
+                } catch (e: Exception) {
+                    Log.w(TAG, "JioSaavn charts fetch failed: ${e.message}")
+                }
+                result
+            }
+
+            val launchTrendingDeferred = async {
+                val result = mutableListOf<SongEntity>()
+                try {
+                    val url = "$BASE_URL?__call=webapi.getLaunchData&_format=json&_marker=0&api_version=4&ctx=web6dot0"
+                    val req = Request.Builder().url(url).addHeader("User-Agent", CHROME_UA).build()
+                    client.newCall(req).execute().use { resp ->
+                        if (resp.isSuccessful) {
+                            val json = parseCleanJsonObject(resp.body?.string().orEmpty())
+                            val arr = json?.optJSONArray("new_trending")
+                            if (arr != null) {
+                                for (i in 0 until arr.length()) {
+                                    val item = arr.optJSONObject(i) ?: continue
+                                    parsePrimarySongItem(item, "Trending Hits", i)?.let { result.add(it) }
+                                }
+                            }
+                        }
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "JioSaavn launch trending failed: ${e.message}")
+                }
+                result
+            }
+
+            val appleIndiaDeferred = async { fetchAppleMusicChartTracks(country = "in", limit = 15) }
+            val appleGlobalDeferred = async { fetchAppleMusicChartTracks(country = "us", limit = 15) }
+            val audiusTrendingDeferred = async { fetchAudiusTrending(limit = 8) }
+
+            addUniqueChartSongs(saavnChartsDeferred.await())
+            addUniqueChartSongs(launchTrendingDeferred.await())
+
+            val appleSeeds = (appleGlobalDeferred.await() + appleIndiaDeferred.await())
+                .distinctBy { it.title.lowercase().replace(Regex("[^\\p{L}\\p{N}]"), "") }
+                .take(24)
+            for (chunk in appleSeeds.chunked(6)) {
+                val resolved = chunk.map { seed ->
+                    async { resolveSingleItunesTrackToJioSaavn(seed) }
+                }.awaitAll().filter {
+                    !it.id.startsWith("itunes_") &&
+                        !it.id.startsWith("apple_") &&
+                        !it.contentUri.contains("audio-ssl.itunes.apple.com") &&
+                        it.contentUri.isNotBlank()
+                }
+                addUniqueChartSongs(resolved)
+            }
+            addUniqueChartSongs(audiusTrendingDeferred.await())
+        }
+
+        if (combined.isNotEmpty()) {
+            liveChartsCache = CachedSearch(combined, System.currentTimeMillis())
+        }
+        combined
+    }
+
+    private fun fetchAppleMusicChartTracks(country: String, limit: Int): List<SongEntity> {
+        val tracks = mutableListOf<SongEntity>()
+        try {
+            val safeCount = limit.coerceIn(5, 25)
+            val url = "$APPLE_RSS_BASE/$country/music/most-played/$safeCount/songs.json"
+            val req = Request.Builder()
+                .url(url)
+                .addHeader("User-Agent", CHROME_UA)
+                .addHeader("Accept", "application/json")
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return emptyList()
+                val json = parseCleanJsonObject(resp.body?.string().orEmpty()) ?: return emptyList()
+                val results = json.optJSONObject("feed")?.optJSONArray("results") ?: return emptyList()
+                for (i in 0 until results.length()) {
+                    val item = results.optJSONObject(i) ?: continue
+                    val title = cleanHtml(item.optString("name", ""))
+                    val artist = cleanHtml(item.optString("artistName", ""))
+                    val art = item.optString("artworkUrl100", "").replace("100x100bb", "500x500bb")
+                        .replace("100x100", "500x500")
+                    val id = item.optString("id", "").trim()
+                    val genre = cleanHtml(
+                        item.optJSONArray("genres")?.optJSONObject(0)?.optString("name", "").orEmpty()
+                    ).ifBlank { if (country == "us") "Global Pop" else "Bollywood" }
+                    val year = item.optString("releaseDate", "").take(4).toIntOrNull()
+                    if (title.isBlank() || artist.isBlank() || id.isBlank()) continue
+                    tracks.add(
+                        SongEntity(
+                            id = "apple_${country}_$id",
+                            title = title,
+                            artist = artist,
+                            album = if (country == "us") "Global Top Charts" else "India Top Charts",
+                            durationMs = 210_000L,
+                            contentUri = "",
+                            artworkUri = art,
+                            genre = genre,
+                            mood = "Happy",
+                            lyrics = "Trending chart track: $title by $artist",
+                            isFavorite = false,
+                            playCount = (30 - i) * 500,
+                            dateAdded = System.currentTimeMillis() - (i * 1000L),
+                            isLocal = false,
+                            language = if (country == "us") "English" else "Hindi",
+                            subgenre = genre,
+                            releaseYear = year,
+                            isAvailable = true
+                        )
+                    )
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Apple Music RSS chart fetch ($country) failed: ${e.message}")
+        }
+        return tracks
+    }
+
+    suspend fun searchChartCatalog(chartTitle: String, limit: Int = 50): List<SongEntity> = withContext(Dispatchers.IO) {
+        val lower = chartTitle.lowercase()
+        when {
+            lower.contains("global") -> {
+                val appleUs = fetchAppleMusicChartTracks("us", 20)
+                val resolvedApple = coroutineScope {
+                    appleUs.chunked(6).flatMap { chunk ->
+                        chunk.map { async { resolveSingleItunesTrackToJioSaavn(it) } }.awaitAll()
+                    }.filter { it.contentUri.isNotBlank() && !it.contentUri.contains("audio-ssl.itunes.apple.com") }
+                }
+                val directGlobal = searchSongs("top english pop hits 2025", limit)
+                (resolvedApple + directGlobal).distinctBy { it.id }.take(limit)
+            }
+            lower.contains("spotify") || lower.contains("apple") -> {
+                val charts = fetchLiveChartsAndTrending()
+                if (charts.isNotEmpty()) charts.take(limit) else searchSongs("top hits global india", limit)
+            }
+            lower.contains("india") -> {
+                val appleIn = fetchAppleMusicChartTracks("in", 20)
+                val resolvedIn = coroutineScope {
+                    appleIn.chunked(6).flatMap { chunk ->
+                        chunk.map { async { resolveSingleItunesTrackToJioSaavn(it) } }.awaitAll()
+                    }.filter { it.contentUri.isNotBlank() && !it.contentUri.contains("audio-ssl.itunes.apple.com") }
+                }
+                val saavnIndia = searchSongs("top hindi punjabi hits", limit)
+                (resolvedIn + saavnIndia).distinctBy { it.id }.take(limit)
+            }
+            lower.contains("punjabi") || lower.contains("haryanvi") -> {
+                searchSongs("trending punjabi haryanvi songs", limit)
+            }
+            lower.contains("90s") -> searchSongs("90s bollywood classic hits", limit)
+            lower.contains("viral") -> {
+                (fetchLiveChartsAndTrending().take(20) + searchSongs("viral trending reels songs", limit))
+                    .distinctBy { it.id }
+                    .take(limit)
+            }
+            else -> searchSongs(chartTitle, limit)
+        }
     }
 
     /**

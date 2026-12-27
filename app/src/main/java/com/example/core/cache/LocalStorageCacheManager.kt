@@ -99,8 +99,8 @@ class LocalStorageCacheManager private constructor(private val context: Context)
         File(context.filesDir, "swarix_cache_index.json")
     }
 
-    // Maximum cache size limit (500 MB)
-    private val maxCacheSizeBytes = 500L * 1024L * 1024L
+    // Maximum cache size limit (2 GB)
+    private val maxCacheSizeBytes = 2048L * 1024L * 1024L
 
     // Reactive StateFlows
     private val _cachedRecords = MutableStateFlow<Map<String, CachedSongRecord>>(emptyMap())
@@ -149,7 +149,7 @@ class LocalStorageCacheManager private constructor(private val context: Context)
             try {
                 cacheDirectory.listFiles()?.forEach { file ->
                     val songId = file.nameWithoutExtension
-                    if (file.isFile && file.length() > 0 && !recordsMap.containsKey(songId)) {
+                    if (file.isFile && !file.name.endsWith(".tmp") && file.length() > 0 && !recordsMap.containsKey(songId)) {
                         recordsMap[songId] = CachedSongRecord(
                             songId = songId,
                             localPath = file.absolutePath,
@@ -303,11 +303,16 @@ class LocalStorageCacheManager private constructor(private val context: Context)
     private suspend fun downloadAndCacheSong(song: Song, isPinned: Boolean) {
         val uriStr = song.contentUri
         if (uriStr.isBlank()) return
+        if (_isDownloading.value.contains(song.id)) return
 
         // Mark as downloading
         _isDownloading.value = _isDownloading.value + song.id
 
-        val targetFile = File(cacheDirectory, "${song.id}.mp3")
+        val safeExt = when {
+            uriStr.contains(".mp4", ignoreCase = true) || uriStr.contains(".m4a", ignoreCase = true) -> ".m4a"
+            else -> ".mp3"
+        }
+        val targetFile = File(cacheDirectory, "${song.id}$safeExt")
         val tempFile = File(cacheDirectory, "${song.id}.tmp")
 
         try {
@@ -315,22 +320,28 @@ class LocalStorageCacheManager private constructor(private val context: Context)
                 if (uriStr.startsWith("http://") || uriStr.startsWith("https://")) {
                     val url = URL(uriStr)
                     val connection = (url.openConnection() as HttpURLConnection).apply {
-                        connectTimeout = 15000
-                        readTimeout = 25000
+                        connectTimeout = 20000
+                        readTimeout = 35000
                         instanceFollowRedirects = true
-                        setRequestProperty("User-Agent", "SwarixMusicPlayer/1.0")
+                        setRequestProperty(
+                            "User-Agent",
+                            "Mozilla/5.0 (Linux; Android 10; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
+                        )
                     }
-
-                    if (connection.responseCode in 200..299) {
-                        connection.inputStream.use { input ->
-                            FileOutputStream(tempFile).use { output ->
-                                input.copyTo(output, bufferSize = 8192)
+                    try {
+                        if (connection.responseCode in 200..299) {
+                            connection.inputStream.use { input ->
+                                FileOutputStream(tempFile).use { output ->
+                                    input.copyTo(output, bufferSize = 32768)
+                                }
                             }
+                        } else {
+                            Log.w(TAG, "Download failed for ${song.title} with HTTP ${connection.responseCode}")
+                            tempFile.delete()
+                            return@withContext
                         }
-                    } else {
-                        Log.w(TAG, "Download failed for ${song.title} with HTTP ${connection.responseCode}")
-                        tempFile.delete()
-                        return@withContext
+                    } finally {
+                        connection.disconnect()
                     }
                 } else if (uriStr.startsWith("content://") || uriStr.startsWith("file://")) {
                     // Local URI: copy stream to cache
@@ -338,7 +349,7 @@ class LocalStorageCacheManager private constructor(private val context: Context)
                     if (inputStream != null) {
                         inputStream.use { input ->
                             FileOutputStream(tempFile).use { output ->
-                                input.copyTo(output, bufferSize = 8192)
+                                input.copyTo(output, bufferSize = 32768)
                             }
                         }
                     }
@@ -419,7 +430,7 @@ class LocalStorageCacheManager private constructor(private val context: Context)
         try {
             val jsonArray = JSONArray()
             recordsMap.values.forEach { jsonArray.put(it.toJson()) }
-            indexFile.writeText(jsonArray.toString(2))
+            indexFile.writeText(jsonArray.toString())
         } catch (e: Exception) {
             Log.e(TAG, "Failed to save cache index: ${e.message}")
         }

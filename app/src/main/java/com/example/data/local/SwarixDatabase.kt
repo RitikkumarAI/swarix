@@ -143,6 +143,7 @@ abstract class SwarixDatabase : RoomDatabase() {
                     SwarixDatabase::class.java,
                     "swarix_music.db"
                 )
+                    .setJournalMode(androidx.room.RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
                     .addMigrations(MIGRATION_3_4, MIGRATION_4_5)
                     .fallbackToDestructiveMigration()
                     .build()

@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -113,6 +114,8 @@ fun HomeScreen(
     onDailyMixClick: (DailyMix) -> Unit = {},
     onPlayDailyMix: (DailyMix) -> Unit = {},
     onRegenerateDailyMixes: () -> Unit = {},
+    recommendedForYou: List<Song> = emptyList(),
+    onRefreshRecommendations: (() -> Unit)? = null,
     onRescanLibrary: (() -> Unit)? = null,
     userName: String = "Ritik Kumar",
     userAvatar: String = "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=200&auto=format&fit=crop&q=80",
@@ -652,6 +655,113 @@ fun HomeScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                    }
+                }
+            }
+        }
+
+        // Section: Personalized "Picked For You" Recommendations
+        if (recommendedForYou.isNotEmpty()) {
+            item {
+                Spacer(modifier = Modifier.height(18.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column {
+                        Text(
+                            text = "Picked For You",
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontWeight = FontWeight.Bold,
+                                color = colors.primaryText
+                            )
+                        )
+                        Text(
+                            text = "Tailored to your taste, language & mood flow",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                color = colors.secondaryText
+                            )
+                        )
+                    }
+                    if (onRefreshRecommendations != null) {
+                        IconButton(
+                            onClick = onRefreshRecommendations,
+                            modifier = Modifier.testTag("home_refresh_recommendations")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = "Refresh Recommendations",
+                                tint = colors.primaryAccent
+                            )
+                        }
+                    }
+                }
+            }
+
+            item {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    items(recommendedForYou.take(10), key = { "rec_${it.id}" }) { song ->
+                        Column(
+                            modifier = Modifier
+                                .width(142.dp)
+                                .bouncyClick { onSongClick(song) }
+                                .testTag("home_recommended_${song.id}")
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(142.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(colors.surface)
+                            ) {
+                                AsyncImage(
+                                    model = song.artworkUri,
+                                    contentDescription = song.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(6.dp)
+                                        .size(28.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.primaryAccent.copy(alpha = 0.9f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.PlayArrow,
+                                        contentDescription = "Play",
+                                        tint = colors.mainBackground,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = song.title,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    color = colors.primaryText
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${song.artist} • ${song.mood.ifBlank { song.genre }}",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = colors.secondaryText,
+                                    fontSize = 11.sp
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }

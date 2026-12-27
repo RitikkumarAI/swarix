@@ -22,7 +22,7 @@ fun VisualWaveformComponent(
 ) {
     val colors = LocalSwarixColors.current
 
-    val phase = if (isPlaying) {
+    val phaseState: State<Float>? = if (isPlaying) {
         val infiniteTransition = rememberInfiniteTransition(label = "waveform_anim")
         infiniteTransition.animateFloat(
             initialValue = 0f,
@@ -32,12 +32,13 @@ fun VisualWaveformComponent(
                 repeatMode = RepeatMode.Restart
             ),
             label = "phase"
-        ).value
+        )
     } else {
-        0f
+        null
     }
 
     Canvas(modifier = modifier) {
+        val phase = phaseState?.value ?: 0f
         val barCount = 32
         val totalWidth = size.width
         val totalHeight = size.height

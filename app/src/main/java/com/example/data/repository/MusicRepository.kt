@@ -430,14 +430,21 @@ class MusicRepository(
                 }
             }
 
-            val entities = com.example.data.remote.JioSaavnService.searchSongs(clean, limit = 100).toMutableList()
             val lower = clean.lowercase()
-            if (entities.size < 25 && !lower.contains("song")) {
-                val expandedQuery = if (lower.contains("hindi") || lower.contains("bollywood")) {
-                    "$clean songs"
-                } else {
-                    "$clean bollywood hindi songs"
+            val isChartQuery = lower.contains("top 50") || lower.contains("chart") ||
+                lower.contains("spotify") || lower.contains("apple music") ||
+                lower.contains("viral hits") || lower.contains("new releases") ||
+                lower.contains("global top") || lower.contains("india top")
+            if (isChartQuery) {
+                val chartEntities = com.example.data.remote.JioSaavnService.searchChartCatalog(clean, limit = 70)
+                if (chartEntities.isNotEmpty()) {
+                    return@withContext OnlineSearchBundle(chartEntities.map { it.toDomain() }, emptyList())
                 }
+            }
+
+            val entities = com.example.data.remote.JioSaavnService.searchSongs(clean, limit = 100).toMutableList()
+            if (entities.size < 25 && !lower.contains("song")) {
+                val expandedQuery = "$clean songs"
                 val extraHits = com.example.data.remote.JioSaavnService.searchSongs(expandedQuery, limit = 50)
                 entities.addAll(extraHits.filter { extra -> entities.none { it.id == extra.id } })
             }
@@ -522,6 +529,25 @@ class MusicRepository(
                 }
             }
 
+            val allBeforeUpsert = musicDao.getAllSongsOnce()
+            val existingById = allBeforeUpsert.associateBy { it.id }
+            val seedSongs = getSeedSongs()
+            val brokenOrMissingSeeds = seedSongs.mapNotNull { seed ->
+                val cur = existingById[seed.id]
+                when {
+                    cur == null -> seed
+                    cur.contentUri != seed.contentUri || cur.language.isBlank() -> seed.copy(
+                        isFavorite = cur.isFavorite,
+                        playCount = maxOf(cur.playCount, seed.playCount),
+                        dateAdded = cur.dateAdded
+                    )
+                    else -> null
+                }
+            }
+            if (brokenOrMissingSeeds.isNotEmpty()) {
+                musicDao.insertSongs(brokenOrMissingSeeds)
+            }
+
             // Always ensure liked songs relationship & inferred language index are populated
             val allCurrent = musicDao.getAllSongsOnce()
             allCurrent.filter { it.isFavorite }.forEach { s ->
@@ -537,8 +563,38 @@ class MusicRepository(
         }
     }
 
+    suspend fun refreshLiveChartsCatalog(): List<Song> = withContext(Dispatchers.IO) {
+        try {
+            val remoteCharts = com.example.data.remote.JioSaavnService.fetchLiveChartsAndTrending()
+            if (remoteCharts.isEmpty()) return@withContext emptyList()
+            val existingById = musicDao.getAllSongsOnce().associateBy { it.id }
+            val mergedEntities = remoteCharts.map { remote ->
+                val old = existingById[remote.id]
+                if (old != null) {
+                    remote.copy(
+                        isFavorite = old.isFavorite,
+                        playCount = maxOf(old.playCount, remote.playCount),
+                        dateAdded = old.dateAdded
+                    )
+                } else {
+                    remote
+                }
+            }
+            musicDao.insertSongs(mergedEntities)
+            mergedEntities.map { it.toDomain() }
+        } catch (e: Exception) {
+            Log.w("MusicRepository", "Failed refreshing live charts catalog: ${e.message}")
+            emptyList()
+        }
+    }
+
     suspend fun scanLocalDeviceAudio(): Int {
         return withContext(Dispatchers.IO) {
+            val existingLocalById = try {
+                musicDao.getAllSongsOnce().filter { it.isLocal }.associateBy { it.id }
+            } catch (_: Exception) {
+                emptyMap()
+            }
             val localSongs = mutableListOf<SongEntity>()
             val uri = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
             val projection = arrayOf(
@@ -599,9 +655,11 @@ class MusicRepository(
                         val finalDuration = if (extracted.durationMs > 0) extracted.durationMs else rawDuration
                         val finalArtUri = if (extracted.artworkUri.isNotEmpty()) extracted.artworkUri else fallbackArtUri
 
+                        val songId = "local_$mediaId"
+                        val prev = existingLocalById[songId]
                         localSongs.add(
                             SongEntity(
-                                id = "local_$mediaId",
+                                id = songId,
                                 title = finalTitle,
                                 artist = finalArtist,
                                 album = finalAlbum,
@@ -609,10 +667,10 @@ class MusicRepository(
                                 contentUri = trackUri,
                                 artworkUri = finalArtUri,
                                 genre = extracted.genre,
-                                mood = "Chill",
-                                lyrics = "Local audio track: $finalTitle by $finalArtist",
-                                isFavorite = false,
-                                playCount = 0,
+                                mood = prev?.mood?.takeIf { it.isNotBlank() } ?: "Chill",
+                                lyrics = prev?.lyrics?.takeIf { it.isNotBlank() } ?: "Local audio track: $finalTitle by $finalArtist",
+                                isFavorite = prev?.isFavorite ?: false,
+                                playCount = prev?.playCount ?: 0,
                                 dateAdded = dateAdded,
                                 isLocal = true
                             )
@@ -641,7 +699,7 @@ class MusicRepository(
                 albumArtUrl = "https://images.unsplash.com/photo-1518495973542-4542c06a5843?w=500&auto=format&fit=crop&q=80",
                 statusText = "Listening now",
                 isListeningNow = true,
-                songId = "swarix_1"
+                songId = "online_apna_bana_le"
             ),
             FriendActivity(
                 id = "friend_2",
@@ -652,18 +710,18 @@ class MusicRepository(
                 albumArtUrl = "https://images.unsplash.com/photo-1516589178581-6cd7833ae3b2?w=500&auto=format&fit=crop&q=80",
                 statusText = "Listening now",
                 isListeningNow = true,
-                songId = "swarix_2"
+                songId = "online_heeriye"
             ),
             FriendActivity(
                 id = "friend_3",
                 friendName = "Kabir Verma",
                 avatarUrl = "https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?w=200&auto=format&fit=crop&q=80",
-                songTitle = "Energy Pulse",
-                artistName = "Workout Beat Crew",
-                albumArtUrl = "https://images.unsplash.com/photo-1517838277536-f5f99be501cd?w=500&auto=format&fit=crop&q=80",
+                songTitle = "Blinding Lights",
+                artistName = "The Weeknd",
+                albumArtUrl = "https://c.saavncdn.com/077/After-Hours-English-2020-20260804045014-500x500.webp",
                 statusText = "Played 15m ago",
                 isListeningNow = false,
-                songId = "swarix_11"
+                songId = "online_blinding_lights"
             ),
             FriendActivity(
                 id = "friend_4",
@@ -674,7 +732,7 @@ class MusicRepository(
                 albumArtUrl = "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=500&auto=format&fit=crop&q=80",
                 statusText = "Listening now",
                 isListeningNow = true,
-                songId = "swarix_3"
+                songId = "online_kesariya"
             )
         )
         emit(friends)
@@ -975,8 +1033,8 @@ Diljit dosanjh baby!""".trimIndent(),
                 artist = "Sidhu Moose Wala",
                 album = "Moosetape",
                 durationMs = 270000,
-                contentUri = "https://aac.saavncdn.com/609/852628435c98083dfe217c1cfa731bb5_96.mp4",
-                artworkUri = "https://c.saavncdn.com/264/Moosetape-Punjabi-2021-20210514210636-500x500.jpg",
+                contentUri = "https://aac.saavncdn.com/609/bf4c62cde6da78b8faba8bec3c442f68_320.mp4",
+                artworkUri = "https://c.saavncdn.com/609/Moosetape-Punjabi-2021-20261212130512-500x500.webp",
                 genre = "Inspirational & Motivational Music",
                 mood = "Happy",
                 lyrics = """Das Putt Tera Head Down Kaston?
@@ -987,16 +1045,17 @@ Jeh karenga tarakki putt hate milugi""".trimIndent(),
                 isFavorite = true,
                 playCount = 25,
                 dateAdded = System.currentTimeMillis() - 1200000,
-                isLocal = false
+                isLocal = false,
+                language = "Punjabi"
             ),
             SongEntity(
                 id = "online_so_high",
                 title = "So High",
                 artist = "Sidhu Moose Wala & BYG BYRD",
                 album = "PBX 1",
-                durationMs = 224000,
-                contentUri = "https://aac.saavncdn.com/544/fa128b5b00df068d78bc50bf19bf137f_96.mp4",
-                artworkUri = "https://c.saavncdn.com/712/PBX-1-Punjabi-2018-20181105073001-500x500.jpg",
+                durationMs = 233000,
+                contentUri = "https://aac.saavncdn.com/544/fa128b5b00df068d78bc50bf19bf137f_320.mp4",
+                artworkUri = "https://c.saavncdn.com/544/So-High-Punjabi-2017-20220811172517-500x500.webp",
                 genre = "Punjabi Party Songs",
                 mood = "Happy",
                 lyrics = """Byg Byrd on the beat
@@ -1005,15 +1064,16 @@ Uchiyan ne gallan tere yaar diyan""".trimIndent(),
                 isFavorite = true,
                 playCount = 20,
                 dateAdded = System.currentTimeMillis() - 1300000,
-                isLocal = false
+                isLocal = false,
+                language = "Punjabi"
             ),
             SongEntity(
                 id = "online_4_5_pistol",
                 title = "4 5 Pistol",
                 artist = "Masoom Sharma, Dev Chouhan, Shivani Yadav",
                 album = "4 5 Pistol Single",
-                durationMs = 175000,
-                contentUri = "https://aac.saavncdn.com/233/2917896e82decde8c2c623c6f4326936_96.mp4",
+                durationMs = 163000,
+                contentUri = "https://aac.saavncdn.com/233/2917896e82decde8c2c623c6f4326936_320.mp4",
                 artworkUri = "https://c.saavncdn.com/233/4-5-Pistol-feat-Masoom-Sharma-Dev-Chouhan-Shivani-Yadav-Haryanvi-2025-20250503100151-500x500.webp",
                 genre = "Dance & Party Music",
                 mood = "Happy",
@@ -1024,16 +1084,17 @@ Kaare shor kare hathiyar""".trimIndent(),
                 isFavorite = true,
                 playCount = 19,
                 dateAdded = System.currentTimeMillis() - 1400000,
-                isLocal = false
+                isLocal = false,
+                language = "Haryanvi"
             ),
             SongEntity(
                 id = "online_dada_masoom",
-                title = "Dada Masoom",
+                title = "2 Dada",
                 artist = "Masoom Sharma & Vicky Gangwa",
-                album = "Dada Masoom Single",
-                durationMs = 188000,
-                contentUri = "https://aac.saavncdn.com/832/4f76122fa109bd074c1cfac9ffc955f1_96.mp4",
-                artworkUri = "https://c.saavncdn.com/832/Dada-Masoom-Haryanvi-2026-20260805153607-500x500.webp",
+                album = "2 Dada Haryanvi",
+                durationMs = 180000,
+                contentUri = "https://aac.saavncdn.com/045/6408c037f6f0a9501909177e2cfacd19_320.mp4",
+                artworkUri = "https://c.saavncdn.com/045/2-Dada-Haryanvi-2025-20241224121535-500x500.webp",
                 genre = "Celebration Songs",
                 mood = "Happy",
                 lyrics = """Dada Masoom ka danka baaje
@@ -1042,15 +1103,16 @@ Sheran varga jigar haryane ka""".trimIndent(),
                 isFavorite = true,
                 playCount = 17,
                 dateAdded = System.currentTimeMillis() - 1500000,
-                isLocal = false
+                isLocal = false,
+                language = "Haryanvi"
             ),
             SongEntity(
                 id = "online_winning_speech",
                 title = "Winning Speech",
                 artist = "Karan Aujla & Mxrci",
                 album = "Four Me",
-                durationMs = 210000,
-                contentUri = "https://aac.saavncdn.com/089/64beffa430e4c948223ec6bfcc3a13f0_96.mp4",
+                durationMs = 227000,
+                contentUri = "https://aac.saavncdn.com/089/64beffa430e4c948223ec6bfcc3a13f0_320.mp4",
                 artworkUri = "https://c.saavncdn.com/089/Winning-Speech-Punjabi-2024-20260626013220-500x500.webp",
                 genre = "Celebration Songs",
                 mood = "Happy",
@@ -1059,7 +1121,8 @@ Rab di mehar naal jitt ke aawange""".trimIndent(),
                 isFavorite = true,
                 playCount = 22,
                 dateAdded = System.currentTimeMillis() - 1600000,
-                isLocal = false
+                isLocal = false,
+                language = "Punjabi"
             ),
             SongEntity(
                 id = "online_channa_mereya",
@@ -1067,8 +1130,8 @@ Rab di mehar naal jitt ke aawange""".trimIndent(),
                 artist = "Arijit Singh & Pritam",
                 album = "Ae Dil Hai Mushkil",
                 durationMs = 289000,
-                contentUri = "https://aac.saavncdn.com/871/c2febd353f3a076a406fa37510f31f9f_320.mp4",
-                artworkUri = "https://c.saavncdn.com/152/Ae-Dil-Hai-Mushkil-Hindi-2016-500x500.webp",
+                contentUri = "https://aac.saavncdn.com/608/26836683536476d7c5fda4473c2dce98_320.mp4",
+                artworkUri = "https://c.saavncdn.com/608/Ae-Dil-Hai-Mushkil-Deluxe-Edition-Hindi-2016-500x500.jpg",
                 genre = "Bollywood Sad Songs",
                 mood = "Sad",
                 lyrics = """Achha chalta hoon duaaon mein yaad rakhna
@@ -1077,7 +1140,8 @@ Andheri raaton mein channa mereya mereya""".trimIndent(),
                 isFavorite = false,
                 playCount = 9,
                 dateAdded = System.currentTimeMillis() - 1700000,
-                isLocal = false
+                isLocal = false,
+                language = "Hindi"
             ),
             SongEntity(
                 id = "online_tujhe_kitna",
@@ -1085,8 +1149,8 @@ Andheri raaton mein channa mereya mereya""".trimIndent(),
                 artist = "Arijit Singh & Mithoon",
                 album = "Kabir Singh",
                 durationMs = 284000,
-                contentUri = "https://aac.saavncdn.com/815/483a6e118e8108cbb3e5cd8701674f32_320.mp4",
-                artworkUri = "https://c.saavncdn.com/264/Kabir-Singh-Hindi-2019-20240409054602-500x500.webp",
+                contentUri = "https://aac.saavncdn.com/807/bda6cd88c18ee0d75854146145922bcc_320.mp4",
+                artworkUri = "https://c.saavncdn.com/807/Kabir-Singh-Hindi-2019-20240131131003-500x500.webp",
                 genre = "Sad Romantic Songs",
                 mood = "Sad",
                 lyrics = """Dil ka dariya beh hi gaya
@@ -1095,56 +1159,146 @@ Tujhe kitna chahne lage hum""".trimIndent(),
                 isFavorite = true,
                 playCount = 13,
                 dateAdded = System.currentTimeMillis() - 1800000,
-                isLocal = false
+                isLocal = false,
+                language = "Hindi"
             ),
             SongEntity(
                 id = "online_focus_lofi",
-                title = "Midnight Lo-Fi Study Beats",
+                title = "Jeeta Tha Jiske Liye (Lo-Fi)",
                 artist = "Swarix Lo-Fi Studio",
-                album = "Deep Focus Vol. 1",
-                durationMs = 240000,
-                contentUri = "https://aac.saavncdn.com/910/00bad068211036ad7a4c06d705c52bd4_320.mp4",
-                artworkUri = "https://images.unsplash.com/photo-1518495973542-4542c06a5843?w=500&auto=format&fit=crop&q=80",
+                album = "Chill Evenings",
+                durationMs = 282000,
+                contentUri = "https://aac.saavncdn.com/886/f920c07a7b30bf0a0b0c7e5d7e3bceaf_320.mp4",
+                artworkUri = "https://c.saavncdn.com/886/Chill-Evenings-Hindi-2024-20240725164600-500x500.webp",
                 genre = "Lo-Fi",
                 mood = "Focus",
-                lyrics = """Instrumental deep focus study session
-Breathe and concentrate""".trimIndent(),
+                lyrics = """Chill evening lofi acoustic session""".trimIndent(),
                 isFavorite = false,
                 playCount = 11,
                 dateAdded = System.currentTimeMillis() - 1900000,
-                isLocal = false
+                isLocal = false,
+                language = "Hindi"
             ),
             SongEntity(
                 id = "online_focus_flute",
-                title = "Morning Raag Classical Flute",
+                title = "Ahir Lalit - Classical Flute",
                 artist = "Pt. Hariprasad Chaurasia",
                 album = "Instrumental Peace",
-                durationMs = 310000,
-                contentUri = "https://aac.saavncdn.com/945/b5067a1a8f2c0f7fc098fbb9277615a2_320.mp4",
-                artworkUri = "https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=500&auto=format&fit=crop&q=80",
+                durationMs = 509000,
+                contentUri = "https://aac.saavncdn.com/368/7fa6baf439a53c24c24617d6ad28409c_sar_320.mp4",
+                artworkUri = "https://c.saavncdn.com/368/Pt-Hariprasad-Chaurasia-Flute-Hindi-2000-20200919143940-500x500.webp",
                 genre = "Classical Instrumental",
                 mood = "Focus",
                 lyrics = """Pure acoustic bamboo flute melody for deep calm and study""".trimIndent(),
                 isFavorite = false,
                 playCount = 15,
                 dateAdded = System.currentTimeMillis() - 2000000,
-                isLocal = false
+                isLocal = false,
+                language = "Instrumental"
             ),
             SongEntity(
-                id = "online_focus_ambient",
-                title = "Weightless Ambient Soundscape",
-                artist = "Ambient Music Works",
-                album = "Study & Concentration",
-                durationMs = 295000,
-                contentUri = "https://aac.saavncdn.com/001/c5f5a30fa60d1340dde31e4bd2184934_320.mp4",
-                artworkUri = "https://images.unsplash.com/photo-1434030216411-0b793f4b4173?w=500&auto=format&fit=crop&q=80",
-                genre = "Deep Focus",
-                mood = "Focus",
-                lyrics = """Gentle harmonic ambient frequencies for deep mental flow""".trimIndent(),
+                id = "online_blinding_lights",
+                title = "Blinding Lights",
+                artist = "The Weeknd",
+                album = "After Hours",
+                durationMs = 200000,
+                contentUri = "https://aac.saavncdn.com/077/0b02a92687d1ae3369b6859f44872e52_320.mp4",
+                artworkUri = "https://c.saavncdn.com/077/After-Hours-English-2020-20260804045014-500x500.webp",
+                genre = "Global Pop",
+                mood = "Party",
+                lyrics = """I said, ooh, I'm blinded by the lights
+No, I can't sleep until I feel your touch""".trimIndent(),
                 isFavorite = true,
-                playCount = 19,
+                playCount = 26,
                 dateAdded = System.currentTimeMillis() - 2100000,
-                isLocal = false
+                isLocal = false,
+                language = "English"
+            ),
+            SongEntity(
+                id = "online_die_with_a_smile",
+                title = "Die With A Smile",
+                artist = "Lady Gaga, Bruno Mars",
+                album = "Die With A Smile",
+                durationMs = 250000,
+                contentUri = "https://aac.saavncdn.com/060/05bb6ae7a01edcbd8e0d859d2fa1d83d_320.mp4",
+                artworkUri = "https://c.saavncdn.com/060/Die-With-A-Smile-English-2024-20240816103634-500x500.webp",
+                genre = "Global Pop",
+                mood = "Romantic",
+                lyrics = """If the world was ending, I'd wanna be next to you""".trimIndent(),
+                isFavorite = true,
+                playCount = 29,
+                dateAdded = System.currentTimeMillis() - 2200000,
+                isLocal = false,
+                language = "English"
+            ),
+            SongEntity(
+                id = "online_espresso",
+                title = "Espresso",
+                artist = "Sabrina Carpenter",
+                album = "Short n' Sweet",
+                durationMs = 175000,
+                contentUri = "https://aac.saavncdn.com/111/cf81f6eb5b6768fe2e1ddf9335124a5f_320.mp4",
+                artworkUri = "https://c.saavncdn.com/111/Espresso-English-2024-20240412064803-500x500.webp",
+                genre = "Global Pop",
+                mood = "Happy",
+                lyrics = """Now he's thinkin' 'bout me every night, oh
+Is it that sweet? I guess so""".trimIndent(),
+                isFavorite = true,
+                playCount = 24,
+                dateAdded = System.currentTimeMillis() - 2300000,
+                isLocal = false,
+                language = "English"
+            ),
+            SongEntity(
+                id = "online_birds_of_a_feather",
+                title = "BIRDS OF A FEATHER",
+                artist = "Billie Eilish",
+                album = "HIT ME HARD AND SOFT",
+                durationMs = 210000,
+                contentUri = "https://aac.saavncdn.com/707/761fa325ce0600e1463336f0431d82b3_320.mp4",
+                artworkUri = "https://c.saavncdn.com/707/HIT-ME-HARD-AND-SOFT-English-2024-20240517063536-500x500.webp",
+                genre = "Global Pop",
+                mood = "Chill",
+                lyrics = """Birds of a feather, we should stick together""".trimIndent(),
+                isFavorite = true,
+                playCount = 23,
+                dateAdded = System.currentTimeMillis() - 2400000,
+                isLocal = false,
+                language = "English"
+            ),
+            SongEntity(
+                id = "online_shape_of_you",
+                title = "Shape of You",
+                artist = "Ed Sheeran",
+                album = "Divide",
+                durationMs = 233000,
+                contentUri = "https://aac.saavncdn.com/570/ba50fb7888597b9e857fd251e6f2c1f4_320.mp4",
+                artworkUri = "https://c.saavncdn.com/570/Tour-Collection-Live-English-2024-20261124115754-500x500.webp",
+                genre = "Global Pop",
+                mood = "Party",
+                lyrics = """I'm in love with the shape of you""".trimIndent(),
+                isFavorite = true,
+                playCount = 27,
+                dateAdded = System.currentTimeMillis() - 2500000,
+                isLocal = false,
+                language = "English"
+            ),
+            SongEntity(
+                id = "online_dynamite",
+                title = "Dynamite",
+                artist = "BTS",
+                album = "BE",
+                durationMs = 199000,
+                contentUri = "https://aac.saavncdn.com/918/3807a1963a5be3627a52d144ec8b6f1b_320.mp4",
+                artworkUri = "https://c.saavncdn.com/918/Dynamite-DayTime-Version-English-2021-20230404202342-500x500.webp",
+                genre = "K-Pop Global",
+                mood = "Happy",
+                lyrics = """Shining through the city with a little funk and soul""".trimIndent(),
+                isFavorite = true,
+                playCount = 21,
+                dateAdded = System.currentTimeMillis() - 2600000,
+                isLocal = false,
+                language = "English"
             )
         )
     }

@@ -67,17 +67,6 @@ fun SplashScreen(
     val contentAlpha = remember { Animatable(0f) }
     val progressAnim = remember { Animatable(0f) }
 
-    val infiniteTransition = rememberInfiniteTransition(label = "pulse_glow")
-    val pulseGlow by infiniteTransition.animateFloat(
-        initialValue = 0.85f,
-        targetValue = 1.15f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1800, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulse_scale"
-    )
-
     LaunchedEffect(Unit) {
         logoScale.animateTo(
             targetValue = 1f,

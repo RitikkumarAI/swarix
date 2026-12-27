@@ -95,6 +95,8 @@ fun LibraryScreen(
     onSearchQueryClick: ((String) -> Unit)? = null,
     onDeletePlaylist: ((Playlist) -> Unit)? = null,
     onSharePlaylist: ((Playlist) -> Unit)? = null,
+    onArtistClick: ((String, String) -> Unit)? = null,
+    onAlbumClick: ((String, List<Song>) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -753,7 +755,7 @@ fun LibraryScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable {}
+                            .clickable { onArtistClick?.invoke(artist.name, artist.artworkUri) }
                             .padding(horizontal = 16.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -798,7 +800,16 @@ fun LibraryScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable {}
+                            .clickable {
+                                val albumSongs = allSongs.filter { it.album == albumName }
+                                if (albumSongs.isNotEmpty()) {
+                                    if (onAlbumClick != null) {
+                                        onAlbumClick(albumName, albumSongs)
+                                    } else {
+                                        onSongClick(albumSongs.first())
+                                    }
+                                }
+                            }
                             .padding(horizontal = 16.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {

@@ -5,6 +5,9 @@ import com.example.core.model.Song
 import com.example.data.local.SongEntity
 import com.example.data.remote.JioSaavnService
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 
@@ -55,37 +58,49 @@ object CandidateGenerationService {
             next
         } else 1
 
-        val collected = mutableListOf<Song>()
-        for ((idx, query) in queries.withIndex()) {
-            if (collected.size >= limit) break
-            val pageForQuery = if (idx == 0) currentPage else 1
-            val cacheKey = "${query.lowercase()}_p$pageForQuery"
-            val cached = queryCache[cacheKey]
-            val results: List<Song> = if (cached != null && (System.currentTimeMillis() - cached.timestampMs) < CACHE_TTL_MS) {
-                cached.songs
-            } else {
-                try {
-                    val entities = JioSaavnService.searchSongs(query, limit = 20, page = pageForQuery)
-                    val mapped = entities.map { entityToDomain(it, baseSong, targetMood, targetGenre, targetLanguage) }
-                    if (mapped.isNotEmpty()) {
-                        queryCache[cacheKey] = CachedDiscovery(mapped, System.currentTimeMillis())
+        val targetQueries = queries.take(4)
+        val batchResults = coroutineScope {
+            targetQueries.mapIndexed { idx, query ->
+                async {
+                    val pageForQuery = ((currentPage + idx - 1) % 3) + 1
+                    val cacheKey = "${query.lowercase()}_p$pageForQuery"
+                    val cached = queryCache[cacheKey]
+                    if (cached != null && (System.currentTimeMillis() - cached.timestampMs) < CACHE_TTL_MS) {
+                        cached.songs
+                    } else {
+                        try {
+                            val entities = JioSaavnService.searchSongs(query, limit = 20, page = pageForQuery)
+                            val mapped = entities.map { entityToDomain(it, baseSong, targetMood, targetGenre, targetLanguage) }
+                            if (mapped.isNotEmpty()) {
+                                queryCache[cacheKey] = CachedDiscovery(mapped, System.currentTimeMillis())
+                            }
+                            mapped
+                        } catch (e: Exception) {
+                            Log.w(TAG, "Online candidate fetch failed for '$query': ${e.message}")
+                            emptyList()
+                        }
                     }
-                    mapped
-                } catch (e: Exception) {
-                    Log.w(TAG, "Online candidate fetch failed for '$query': ${e.message}")
-                    emptyList()
                 }
-            }
+            }.awaitAll()
+        }
 
-            for (song in results) {
-                if (song.id != baseSong?.id &&
-                    collected.none { it.id == song.id || it.title.equals(song.title, ignoreCase = true) }) {
-                    collected.add(song)
-                }
+        val collected = mutableListOf<Song>()
+        val seenIds = mutableSetOf<String>()
+        val seenBaseTitles = mutableSetOf<String>()
+        val baseTitle = baseSong?.let { AudioSimilarityService.normalizeBaseTitle(it.title) }.orEmpty()
+        if (baseTitle.length >= 3) seenBaseTitles.add(baseTitle)
+
+        for (results in batchResults) {
+            for (song in results.sortedBy { if (AudioSimilarityService.isLowQualityRemixOrEdit(it)) 1 else 0 }) {
+                if (collected.size >= limit * 2) break
+                if (song.id == baseSong?.id || !seenIds.add(song.id)) continue
+                val candBase = AudioSimilarityService.normalizeBaseTitle(song.title)
+                if (candBase.length >= 3 && !seenBaseTitles.add(candBase)) continue
+                collected.add(song)
             }
         }
 
-        collected
+        collected.take(limit)
     }
 
     private fun buildDiscoveryQueries(
@@ -154,6 +169,18 @@ object CandidateGenerationService {
                     "HARYANVI_FOLK_BEATS" -> {
                         queries.add("haryanvi hit songs")
                         queries.add("latest haryanvi dj songs")
+                    }
+                    "INDIAN_INDIE_POP" -> {
+                        queries.add("indian indie romantic acoustic hits")
+                        queries.add("hindi indie chill songs")
+                    }
+                    "SOUTH_INDIAN_FILMI" -> {
+                        queries.add("$lang hit songs")
+                        queries.add("latest ${lang.lowercase()} melody hits")
+                    }
+                    "DESI_RAP_HIPHOP" -> {
+                        queries.add("indian hip hop rap hits")
+                        queries.add("desi rap workout playlist")
                     }
                     "GLOBAL_POP_HOLLYWOOD" -> {
                         queries.add("english pop hits radio")

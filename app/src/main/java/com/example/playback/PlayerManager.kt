@@ -13,8 +13,6 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import androidx.media3.exoplayer.DefaultLoadControl
-import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import coil.ImageLoader
 import coil.request.ImageRequest
@@ -51,27 +49,7 @@ class PlayerManager private constructor(private val context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var progressJob: Job? = null
 
-    // 1. High-Performance LoadControl optimized for zero-stutter gapless preloading
-    private val loadControl = DefaultLoadControl.Builder()
-        .setBufferDurationsMs(
-            /* minBufferMs = */ 60_000,
-            /* maxBufferMs = */ 120_000,
-            /* bufferForPlaybackMs = */ 1_000,
-            /* bufferForPlaybackAfterRebufferMs = */ 2_500
-        )
-        .setBackBuffer(
-            /* backBufferDurationMs = */ 30_000,
-            /* retainBackBufferFromKeyframe = */ true
-        )
-        .setPrioritizeTimeOverSizeThresholds(true)
-        .build()
-
-    // 2. RenderersFactory with audio track parameter continuity across transitions
-    private val renderersFactory = DefaultRenderersFactory(context)
-        .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
-        .setEnableAudioTrackPlaybackParams(true)
-
-    // 3. Media3 ExoPlayer instance initialized via MusicPlayerInitializer
+    // Media3 ExoPlayer instance initialized via MusicPlayerInitializer
     val exoPlayer: ExoPlayer = MusicPlayerInitializer.createExoPlayer(context)
 
     val equalizerHelper = EqualizerHelper(context)
@@ -217,6 +195,9 @@ class PlayerManager private constructor(private val context: Context) {
     @Volatile private var userRequestedPlayback: Boolean = false
     @Volatile private var activeFallbackSuffixOverride: String? = null
     @Volatile var cachedArtworkBitmap: Bitmap? = null
+    private var errorRetryJob: Job? = null
+    private var streamResolveJob: Job? = null
+    private val attemptedStreamRefreshIds = mutableSetOf<String>()
 
     private fun qualityTargetSuffix(): String {
         val qualityLower = _preferredAudioQuality.value.lowercase()
@@ -413,8 +394,7 @@ class PlayerManager private constructor(private val context: Context) {
                     bassHapticEngine.initSession(exoPlayer.audioSessionId)
                     bassHapticEngine.onPlaybackStateChanged(_isPlaying.value, nextSong)
                     playbackRetryCount = 0
-        consecutiveErrorCount = 0
-        isFadingOut = false
+                    isFadingOut = false
 
                     // If crossfade is enabled, apply fade in; otherwise ensure full volume for true gapless audio
                     if (_crossfadeEnabled.value && _crossfadeSeconds.value > 0) {
@@ -456,44 +436,86 @@ class PlayerManager private constructor(private val context: Context) {
                         if (nextSuffix != null) {
                             activeFallbackSuffixOverride = nextSuffix
                             Log.w("PlayerManager", "$currentEffectiveSuffix CDN stream failed, stepping down to $nextSuffix")
-                            exoPlayer.setMediaItem(toMediaItem(cur, nextSuffix))
+                            replaceCurrentMediaItemPreservingQueue(toMediaItem(cur, nextSuffix))
                             exoPlayer.prepare()
                             exoPlayer.play()
                             return
                         }
                     }
-                }
-                if (playbackRetryCount < 2) {
-                    playbackRetryCount++
-                    Log.w("PlayerManager", "Transient playback error, retrying attempt $playbackRetryCount / 2...")
-                    scope.launch {
-                        delay(800L)
-                        try {
-                            if (_currentSong.value?.id == cur?.id && isAutoResumeAllowedOnError()) {
-                                exoPlayer.prepare()
-                                exoPlayer.play()
+                    // If CDN stream URL is expired or unbridged preview, try resolving a fresh stream once on IO
+                    if (!cur.isLocal && attemptedStreamRefreshIds.add(cur.id)) {
+                        streamResolveJob?.cancel()
+                        streamResolveJob = scope.launch {
+                            val resolved = try {
+                                withContext(Dispatchers.IO) {
+                                    com.example.data.remote.JioSaavnService.resolvePlayableSong(cur)
+                                }
+                            } catch (e: Exception) {
+                                Log.w("PlayerManager", "Stream re-resolve failed for ${cur.title}: ${e.message}")
+                                cur
                             }
-                        } catch (e: Exception) {
-                            Log.e("PlayerManager", "Auto-retry failed: ${e.message}")
+                            if (_currentSong.value?.id == cur.id && isAutoResumeAllowedOnError()) {
+                                if (resolved.contentUri.isNotBlank() && resolved.contentUri != cur.contentUri) {
+                                    _currentSong.value = resolved
+                                    _queue.value = _queue.value.map { if (it.id == resolved.id) resolved else it }
+                                    activeFallbackSuffixOverride = null
+                                    playbackRetryCount = 0
+                                    replaceCurrentMediaItemPreservingQueue(toMediaItem(resolved))
+                                    exoPlayer.prepare()
+                                    exoPlayer.play()
+                                } else {
+                                    handleExhaustedTrackError(error, cur)
+                                }
+                            }
                         }
+                        return
                     }
-                    return
                 }
-                playbackRetryCount = 0
-                consecutiveErrorCount++
-                playbackHealthManager.recordPlaybackError(error)
-                if (consecutiveErrorCount < 3 && _queue.value.size > 1) {
-                    Log.w("PlayerManager", "Max playback retries reached for track, smoothly auto-advancing ($consecutiveErrorCount/3)")
-                    playNext()
-                } else {
-                    Log.w("PlayerManager", "Consecutive playback failures ($consecutiveErrorCount); halting cleanly to avoid error storm.")
-                    userRequestedPlayback = false
-                    _isPlaying.value = false
-                    exoPlayer.playWhenReady = false
-                    exoPlayer.stop()
-                }
+                handleExhaustedTrackError(error, cur)
             }
         })
+    }
+
+    private fun replaceCurrentMediaItemPreservingQueue(replacement: MediaItem) {
+        val idx = exoPlayer.currentMediaItemIndex
+        if (_gaplessPlayback.value && idx in 0 until exoPlayer.mediaItemCount) {
+            exoPlayer.replaceMediaItem(idx, replacement)
+        } else {
+            exoPlayer.setMediaItem(replacement)
+        }
+    }
+
+    private fun handleExhaustedTrackError(error: PlaybackException, cur: Song?) {
+        if (playbackRetryCount < 1) {
+            playbackRetryCount++
+            Log.w("PlayerManager", "Transient playback error, retrying attempt $playbackRetryCount / 1...")
+            errorRetryJob?.cancel()
+            errorRetryJob = scope.launch {
+                delay(800L)
+                try {
+                    if (_currentSong.value?.id == cur?.id && isAutoResumeAllowedOnError()) {
+                        exoPlayer.prepare()
+                        exoPlayer.play()
+                    }
+                } catch (e: Exception) {
+                    Log.e("PlayerManager", "Auto-retry failed: ${e.message}")
+                }
+            }
+            return
+        }
+        playbackRetryCount = 0
+        consecutiveErrorCount++
+        playbackHealthManager.recordPlaybackError(error)
+        if (consecutiveErrorCount < 3 && _queue.value.size > 1) {
+            Log.w("PlayerManager", "Max playback retries reached for track, smoothly auto-advancing ($consecutiveErrorCount/3)")
+            playNext(fromError = true)
+        } else {
+            Log.w("PlayerManager", "Consecutive playback failures ($consecutiveErrorCount); halting cleanly to avoid error storm.")
+            userRequestedPlayback = false
+            _isPlaying.value = false
+            exoPlayer.playWhenReady = false
+            exoPlayer.stop()
+        }
     }
 
     fun toMediaItem(song: Song, qualitySuffixOverride: String? = activeFallbackSuffixOverride): MediaItem {
@@ -583,17 +605,25 @@ class PlayerManager private constructor(private val context: Context) {
      */
     private fun startPlaybackService() {
         try {
-            val intent = Intent(context, com.example.playback.service.MusicPlaybackService::class.java)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val intent = Intent(context, com.example.playback.service.MusicPlaybackService::class.java).apply {
+                action = com.example.playback.service.MusicPlaybackService.ACTION_REFRESH_NOTIFICATION
+            }
+            if (com.example.playback.service.MusicPlaybackService.isServiceRunning) {
+                context.startService(intent)
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 androidx.core.content.ContextCompat.startForegroundService(context, intent)
             } else {
                 context.startService(intent)
             }
         } catch (t: Throwable) {
-            Log.e("PlayerManager", "Failed to start MusicPlaybackService as foreground service, fallback to normal start", t)
+            Log.e("PlayerManager", "Primary start MusicPlaybackService failed, retrying foreground start", t)
             try {
                 val fallbackIntent = Intent(context, com.example.playback.service.MusicPlaybackService::class.java)
-                context.startService(fallbackIntent)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    androidx.core.content.ContextCompat.startForegroundService(context, fallbackIntent)
+                } else {
+                    context.startService(fallbackIntent)
+                }
             } catch (e: Throwable) {
                 Log.e("PlayerManager", "Fallback startService failed", e)
             }
@@ -657,8 +687,17 @@ class PlayerManager private constructor(private val context: Context) {
     }
 
     fun playSong(song: Song, newQueue: List<Song>? = null) {
+        playSongInternal(song, newQueue, resetErrorStreak = true)
+    }
+
+    private fun playSongInternal(song: Song, newQueue: List<Song>? = null, resetErrorStreak: Boolean) {
         userRequestedPlayback = true
         activeFallbackSuffixOverride = null
+        errorRetryJob?.cancel()
+        streamResolveJob?.cancel()
+        if (resetErrorStreak) {
+            attemptedStreamRefreshIds.remove(song.id)
+        }
         val rawQueue = if (newQueue != null && newQueue.isNotEmpty()) {
             newQueue.distinctBy { it.id }
         } else if (_queue.value.none { it.id == song.id }) {
@@ -685,7 +724,9 @@ class PlayerManager private constructor(private val context: Context) {
         onPlaybackStartRecorded?.invoke(song, currentPlaybackSource)
 
         playbackRetryCount = 0
-        consecutiveErrorCount = 0
+        if (resetErrorStreak) {
+            consecutiveErrorCount = 0
+        }
         isFadingOut = false
 
         // Automatically cache recently played track in background for offline playback
@@ -729,6 +770,8 @@ class PlayerManager private constructor(private val context: Context) {
             exoPlayer.pause()
         } else {
             userRequestedPlayback = true
+            consecutiveErrorCount = 0
+            playbackRetryCount = 0
             audioFocusManager.requestAudioFocus()
             startPlaybackService()
             exoPlayer.volume = 1.0f
@@ -745,11 +788,16 @@ class PlayerManager private constructor(private val context: Context) {
         }
     }
 
-    fun playNext() {
+    fun playNext(fromError: Boolean = false) {
         val q = _queue.value
         if (q.isEmpty()) return
         userRequestedPlayback = true
         activeFallbackSuffixOverride = null
+        errorRetryJob?.cancel()
+        if (!fromError) {
+            consecutiveErrorCount = 0
+            playbackRetryCount = 0
+        }
         recordTrackEnd(_currentSong.value, isNaturalEnd = false)
 
         if (_isShuffle.value) {
@@ -758,15 +806,27 @@ class PlayerManager private constructor(private val context: Context) {
             _currentSong.value = q[nextIndex]
             if (_gaplessPlayback.value && exoPlayer.mediaItemCount == q.size) {
                 exoPlayer.seekToDefaultPosition(nextIndex)
+                if (exoPlayer.playbackState == Player.STATE_IDLE) {
+                    exoPlayer.prepare()
+                }
+                exoPlayer.play()
             } else {
-                playSong(q[nextIndex], q)
+                playSongInternal(q[nextIndex], q, resetErrorStreak = !fromError)
             }
         } else if (_gaplessPlayback.value && exoPlayer.mediaItemCount == q.size) {
             if (exoPlayer.hasNextMediaItem()) {
                 exoPlayer.seekToNextMediaItem()
+                if (exoPlayer.playbackState == Player.STATE_IDLE) {
+                    exoPlayer.prepare()
+                }
+                exoPlayer.play()
             } else if (_repeatMode.value == RepeatMode.ALL) {
                 exoPlayer.seekToDefaultPosition(0)
-            } else if (_smartAutoplayEnabled.value) {
+                if (exoPlayer.playbackState == Player.STATE_IDLE) {
+                    exoPlayer.prepare()
+                }
+                exoPlayer.play()
+            } else if (_smartAutoplayEnabled.value && !fromError) {
                 triggerSmartAutoplay(q, advanceImmediately = true)
             }
         } else {
@@ -774,7 +834,7 @@ class PlayerManager private constructor(private val context: Context) {
             if (nextIndex >= q.size) {
                 if (_repeatMode.value == RepeatMode.ALL) {
                     nextIndex = 0
-                } else if (_smartAutoplayEnabled.value) {
+                } else if (_smartAutoplayEnabled.value && !fromError) {
                     triggerSmartAutoplay(q, advanceImmediately = true)
                     return
                 } else {
@@ -782,7 +842,7 @@ class PlayerManager private constructor(private val context: Context) {
                 }
             }
             if (nextIndex in q.indices) {
-                playSong(q[nextIndex], q)
+                playSongInternal(q[nextIndex], q, resetErrorStreak = !fromError)
             }
         }
     }
@@ -872,6 +932,8 @@ class PlayerManager private constructor(private val context: Context) {
         if (q.isEmpty()) return
         userRequestedPlayback = true
         activeFallbackSuffixOverride = null
+        consecutiveErrorCount = 0
+        playbackRetryCount = 0
 
         // If played more than 3 seconds, restart current track
         if (exoPlayer.currentPosition > 3000) {
@@ -883,8 +945,16 @@ class PlayerManager private constructor(private val context: Context) {
         if (_gaplessPlayback.value && exoPlayer.mediaItemCount == q.size) {
             if (exoPlayer.hasPreviousMediaItem()) {
                 exoPlayer.seekToPreviousMediaItem()
+                if (exoPlayer.playbackState == Player.STATE_IDLE) {
+                    exoPlayer.prepare()
+                }
+                exoPlayer.play()
             } else if (_repeatMode.value == RepeatMode.ALL) {
                 exoPlayer.seekToDefaultPosition(q.size - 1)
+                if (exoPlayer.playbackState == Player.STATE_IDLE) {
+                    exoPlayer.prepare()
+                }
+                exoPlayer.play()
             } else {
                 exoPlayer.seekTo(0)
             }

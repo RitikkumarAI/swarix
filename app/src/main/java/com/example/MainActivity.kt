@@ -347,8 +347,9 @@ fun SwarixApp(mainViewModel: MainViewModel) {
                 saveableStateHolder.SaveableStateProvider(currentTab) {
                 when (currentTab) {
                     NavItem.HOME -> {
-                    // Collect friendActivity locally inside HOME so 5s ticks never recompose Settings/Search/Library
+                    // Collect friendActivity & home recommendations locally inside HOME so updates don't recompose other tabs
                     val friendActivity by mainViewModel.friendActivity.collectAsStateWithLifecycle()
+                    val recommendedForYou by mainViewModel.recommendedForYou.collectAsStateWithLifecycle()
                     HomeScreen(
                         allSongs = allSongs,
                         recentlyPlayed = recentlyPlayed,
@@ -400,6 +401,10 @@ fun SwarixApp(mainViewModel: MainViewModel) {
                             scope.launch {
                                 snackbarHostState.showSnackbar("Refreshed Daily Mixes based on your listening history & mood preferences!")
                             }
+                        },
+                        recommendedForYou = recommendedForYou,
+                        onRefreshRecommendations = {
+                            mainViewModel.refreshRecommendedForYou()
                         },
                         onRescanLibrary = {
                             mainViewModel.rescanLibrary()
@@ -510,6 +515,14 @@ fun SwarixApp(mainViewModel: MainViewModel) {
                             mainViewModel.deletePlaylist(playlist.id)
                             scope.launch {
                                 snackbarHostState.showSnackbar("Playlist \"${playlist.name}\" deleted")
+                            }
+                        },
+                        onArtistClick = { name, art ->
+                            mainViewModel.openArtistProfile(name, art)
+                        },
+                        onAlbumClick = { _, albumSongs ->
+                            if (albumSongs.isNotEmpty()) {
+                                mainViewModel.playSong(albumSongs.first(), albumSongs)
                             }
                         }
                     )
@@ -740,6 +753,9 @@ fun SwarixApp(mainViewModel: MainViewModel) {
                         scope.launch {
                             snackbarHostState.showSnackbar("Won't recommend \"${disliked.title}\" again")
                         }
+                    },
+                    onRecommendationClicked = { seedId, recSong, filterMode ->
+                        mainViewModel.recordRecommendationClicked(seedId, recSong, filterMode)
                     },
                     selectedSoundstageMode = soundstageMode,
                     onSoundstageModeSelected = { mode ->

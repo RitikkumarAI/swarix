@@ -43,6 +43,7 @@ object MusicPlayerInitializer {
                 /* bufferForPlaybackMs = */ 1_500,
                 /* bufferForPlaybackAfterRebufferMs = */ 4_000
             )
+            .setTargetBufferBytes(32 * 1024 * 1024)
             .setBackBuffer(
                 /* backBufferDurationMs = */ 30_000,
                 /* retainBackBufferFromKeyframe = */ true

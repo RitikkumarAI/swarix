@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -244,8 +245,8 @@ fun DynamicAnimatedGradientBackground(
         label = "anim_dark_surface"
     )
 
-    // Orbital drifting phase (runs only while actively playing to avoid 120Hz idle frame drain)
-    val phase = if (isPlaying) {
+    // Orbital drifting phase (read strictly inside Canvas draw scope to avoid 120Hz recompositions)
+    val phaseState: State<Float>? = if (isPlaying) {
         val infiniteTransition = rememberInfiniteTransition(label = "ambient_drift")
         infiniteTransition.animateFloat(
             initialValue = 0f,
@@ -255,9 +256,9 @@ fun DynamicAnimatedGradientBackground(
                 repeatMode = RepeatMode.Restart
             ),
             label = "drift_phase"
-        ).value
+        )
     } else {
-        0f
+        null
     }
 
     Box(
@@ -267,6 +268,7 @@ fun DynamicAnimatedGradientBackground(
             .testTag("dynamic_gradient_background")
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
+            val phase = phaseState?.value ?: 0f
             val w = size.width
             val h = size.height
 

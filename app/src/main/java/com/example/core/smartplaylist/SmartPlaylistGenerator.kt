@@ -4,6 +4,9 @@ import androidx.compose.ui.graphics.Color
 import com.example.core.model.ListeningStats
 import com.example.core.model.Playlist
 import com.example.core.model.Song
+import com.example.core.recommendation.AudioSimilarityService
+import com.example.core.recommendation.LanguageRecommendationService
+import com.example.core.recommendation.UserTasteProfile
 
 /**
  * Spotify Premium-style Daily Mix curated by the AI Smart Playlist Engine.
@@ -65,26 +68,44 @@ object SmartPlaylistGenerator {
         recentlyPlayed: List<Song>,
         favoriteSongs: List<Song>,
         preferredMoods: Set<String>,
-        stats: ListeningStats? = null
+        stats: ListeningStats? = null,
+        userProfile: UserTasteProfile? = null
     ): List<DailyMix> {
         if (allSongs.isEmpty()) return emptyList()
 
-        // 1. Calculate weights for artists, moods, and genres from listening history
+        val dislikedIds = userProfile?.dislikedSongIds ?: emptySet()
+        val skippedIds = userProfile?.skippedSongIds ?: emptySet()
+        val eligiblePool = allSongs.filter {
+            it.isAvailable && it.contentUri.isNotBlank() && !dislikedIds.contains(it.id)
+        }.ifEmpty { allSongs }
+
+        // 1. Calculate weights for artists, moods, and genres from listening history & profile
         val artistScores = mutableMapOf<String, Int>()
         val moodScores = mutableMapOf<String, Int>()
         val genreScores = mutableMapOf<String, Int>()
 
+        userProfile?.artistAffinities?.forEach { (artist, aff) ->
+            artistScores[artist] = (artistScores[artist] ?: 0) + (aff * 20).toInt()
+        }
+        userProfile?.moodAffinities?.forEach { (mood, aff) ->
+            moodScores[mood] = (moodScores[mood] ?: 0) + (aff * 15).toInt()
+        }
+
         // Weight by all-time plays
-        allSongs.forEach { song ->
+        eligiblePool.forEach { song ->
             val plays = song.playCount
-            artistScores[song.artist] = (artistScores[song.artist] ?: 0) + plays * 3
+            val primaryArtist = AudioSimilarityService.tokenizeArtists(song.artist).firstOrNull()
+                ?: song.artist.lowercase().trim()
+            artistScores[primaryArtist] = (artistScores[primaryArtist] ?: 0) + plays * 3
             moodScores[song.mood] = (moodScores[song.mood] ?: 0) + plays * 2
             genreScores[song.genre] = (genreScores[song.genre] ?: 0) + plays * 2
         }
 
         // Heavy boost for favorites
         favoriteSongs.forEach { fav ->
-            artistScores[fav.artist] = (artistScores[fav.artist] ?: 0) + 12
+            val primaryArtist = AudioSimilarityService.tokenizeArtists(fav.artist).firstOrNull()
+                ?: fav.artist.lowercase().trim()
+            artistScores[primaryArtist] = (artistScores[primaryArtist] ?: 0) + 12
             moodScores[fav.mood] = (moodScores[fav.mood] ?: 0) + 10
             genreScores[fav.genre] = (genreScores[fav.genre] ?: 0) + 8
         }
@@ -92,7 +113,9 @@ object SmartPlaylistGenerator {
         // Boost for recently played
         recentlyPlayed.forEachIndexed { index, recent ->
             val recencyWeight = (10 - index).coerceAtLeast(1)
-            artistScores[recent.artist] = (artistScores[recent.artist] ?: 0) + recencyWeight * 2
+            val primaryArtist = AudioSimilarityService.tokenizeArtists(recent.artist).firstOrNull()
+                ?: recent.artist.lowercase().trim()
+            artistScores[primaryArtist] = (artistScores[primaryArtist] ?: 0) + recencyWeight * 2
             moodScores[recent.mood] = (moodScores[recent.mood] ?: 0) + recencyWeight * 2
         }
 
@@ -106,44 +129,80 @@ object SmartPlaylistGenerator {
         val sortedMoods = allMoods.sortedByDescending { moodScores[it] ?: 0 }
 
         val mixes = mutableListOf<DailyMix>()
+        val usedAcrossMixes = mutableSetOf<String>()
 
         sortedMoods.take(6).forEachIndexed { index, targetMood ->
             val mixNumber = index + 1
             val (gradStart, gradEnd) = MIX_GRADIENTS[index % MIX_GRADIENTS.size]
 
-            // Find matching songs: prioritize primary mood, then secondary genre affinity
-            val matchingSongs = allSongs.filter { it.mood.equals(targetMood, ignoreCase = true) }
-            val fallbackGenreSongs = allSongs.filter {
+            // Find matching songs: prioritize non-skipped, primary mood, then compatible genre/language affinity
+            val baseCandidates = eligiblePool.filter { !skippedIds.contains(it.id) }.ifEmpty { eligiblePool }
+            val matchingSongs = baseCandidates.filter { it.mood.equals(targetMood, ignoreCase = true) }
+            val fallbackGenreSongs = baseCandidates.filter {
                 !it.mood.equals(targetMood, ignoreCase = true) &&
                 (genreScores[it.genre] ?: 0) > 0
             }
 
-            // Combine and score tracks for smooth flow:
-            // 1) User's favorites & top played tracks first
-            // 2) Related tracks matching the mood
-            // 3) 1-2 discovery gems with lower play counts
             val scoredSongs = (matchingSongs + fallbackGenreSongs).distinctBy { it.id }.sortedWith(
                 compareByDescending<Song> { it.mood.equals(targetMood, ignoreCase = true) }
+                    .thenByDescending { !usedAcrossMixes.contains(it.id) }
+                    .thenByDescending { !AudioSimilarityService.isLowQualityRemixOrEdit(it) }
+                    .thenByDescending {
+                        val lang = LanguageRecommendationService.inferLanguage(it)
+                        ((userProfile?.languageAffinities?.get(lang) ?: 0.0) * 10.0).toInt()
+                    }
                     .thenByDescending { it.isFavorite }
-                    .thenByDescending { it.playCount }
-                    .thenByDescending { artistScores[it.artist] ?: 0 }
+                    .thenByDescending {
+                        val primaryArtist = AudioSimilarityService.tokenizeArtists(it.artist).firstOrNull()
+                            ?: it.artist.lowercase().trim()
+                        (artistScores[primaryArtist] ?: 0) + it.playCount * 2
+                    }
             )
 
-            val curatedTracks = scoredSongs.take(8).ifEmpty { allSongs.take(5) }
+            // Enforce per-artist cap (<= 2 per mix) + normalized title uniqueness + 1-2 fresh discovery picks
+            val selected = mutableListOf<Song>()
+            val artistMixCount = mutableMapOf<String, Int>()
+            val seenMixBaseTitles = mutableSetOf<String>()
+
+            // Reserve up to 2 fresh under-played discoveries matching mood/language if available
+            val freshGems = scoredSongs.filter { it.playCount <= 1 && !usedAcrossMixes.contains(it.id) }.take(2)
+            val orderedPool = (scoredSongs.filterNot { it in freshGems }.take(6) + freshGems + scoredSongs).distinctBy { it.id }
+
+            for (cand in orderedPool) {
+                if (selected.size >= 8) break
+                val baseTitle = AudioSimilarityService.normalizeBaseTitle(cand.title)
+                if (baseTitle.length >= 3 && !seenMixBaseTitles.add(baseTitle) && orderedPool.size > 10) continue
+                val primaryArtist = AudioSimilarityService.tokenizeArtists(cand.artist).firstOrNull()
+                    ?: cand.artist.lowercase().trim()
+                val count = artistMixCount[primaryArtist] ?: 0
+                if (count >= 2 && orderedPool.any { alt ->
+                        alt !in selected &&
+                            (artistMixCount[AudioSimilarityService.tokenizeArtists(alt.artist).firstOrNull() ?: alt.artist.lowercase().trim()] ?: 0) < 2
+                    }) {
+                    continue
+                }
+                selected.add(cand)
+                artistMixCount[primaryArtist] = count + 1
+            }
+
+            val curatedTracks = selected.ifEmpty { eligiblePool.take(5) }
+            curatedTracks.forEach { usedAcrossMixes.add(it.id) }
 
             // Extract top featured artists for subtitle
             val topArtists = curatedTracks.map { it.artist }.distinct().take(3).joinToString(", ")
 
             val topGenre = curatedTracks.groupingBy { it.genre }.eachCount().maxByOrNull { it.value }?.key ?: "Acoustic"
-            val cover = MOOD_COVERS[targetMood] ?: curatedTracks.firstOrNull()?.artworkUri.orEmpty()
+            val cover = curatedTracks.firstOrNull { it.artworkUri.isNotBlank() }?.artworkUri
+                ?: MOOD_COVERS[targetMood]
+                ?: ""
 
             val reason = when (index) {
-                0 -> "Curated from your top $targetMood favorites & most repeated artists"
+                0 -> "Curated from your top $targetMood favorites & signature artists"
                 1 -> "High-affinity $topGenre tracks aligned with your $targetMood vibe"
-                2 -> "Deep focus & motivation mix based on your peak listening hours"
+                2 -> "Balanced $topGenre mix with fresh discoveries for you"
                 3 -> "Heartfelt $topGenre acoustic melodies tailored for you"
-                4 -> "Weekend energy anthems inspired by your recent plays"
-                else -> "Fresh $targetMood discoveries matching your signature taste"
+                4 -> "Upbeat energy anthems inspired by your listening history"
+                else -> "Fresh $targetMood discoveries matching your personal taste"
             }
 
             mixes.add(
