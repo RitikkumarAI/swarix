@@ -22,7 +22,7 @@ sealed interface BiographyUiState {
 
 class ArtistViewModel : ViewModel() {
     private val model by lazy {
-        Firebase.ai.generativeModel("gemini-3.8-flash")
+        Firebase.ai.generativeModel("gemini-2.0-flash")
     }
 
     private val _biographyState = MutableStateFlow<BiographyUiState>(BiographyUiState.Idle)

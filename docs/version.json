@@ -1,8 +1,8 @@
 {
-  "versionCode": 30,
-  "versionName": "3.9",
-  "releaseTitle": "Swarix v3.9 – Zero ANR Playback, 2GB Offline Cache, Global + India Live Charts & Smart Recommendations",
-  "changelog": "1. Eliminated 'Swarix isn't responding' (ANR) & UI Freezes: Deferred NowPlaying vinyl rotation, ambient aurora, and waveform animations strictly to GPU graphicsLayer/Canvas draw passes (no 120Hz full-screen recomposition)\n2. Reliable Foreground Service & Notification Sync: Owned MediaSessionService notification lifecycle cleanly on ID 1001 with coalesced updates and unconditional foreground promotion\n3. Error-Free Playback Loop & Large Buffers: Fixed PlayerManager consecutive error counter reset bug so broken tracks never loop infinitely, preserved multi-track queues during bitrate step-down, enabled auto stream re-resolve, 32MB load buffer, largeHeap, Room WAL mode, and 2GB offline audio cache\n4. Expanded Global + India Catalog & Charts: Removed dead Vercel HTTP 402 mirror, wired native JioSaavn Artist Pages & Charts, Apple Music Top 25 India & Global RSS, Audius streaming, 30+ Global stars, live search chart cards, and upgraded hybrid AI recommendations",
-  "apkUrl": "https://github.com/RitikkumarAI/swarix/releases/download/v3.9/swarix.apk",
-  "releasePageUrl": "https://github.com/RitikkumarAI/swarix/releases/tag/v3.9"
+  "versionCode": 31,
+  "versionName": "3.10",
+  "releaseTitle": "Swarix v3.10 – Full-Length Song Playback, Instant UI & Tab Switching, Zero Crashes/ANRs",
+  "changelog": "1. Full-Length Playback Reliability: Purged truncated (<350KB) partial caches & 30s preview streams from DB/Cache/Queue, delayed background caching by 8s so ExoPlayer buffers uncontested, preserved playback position across transient IO retries and bitrate fallbacks, and fixed premature crossfade cutoff\n2. Instant UI & Zero Tab/Button Hangs: Kept visited tabs warm with zero off-screen layout overhead, scoped root Compose state flows to owning screens, offloaded library/search/NowPlaying/AI scoring to Dispatchers.Default, converted NowPlayingScreen to LazyColumn without heavy GPU blur, and replaced blocking SharedPreferences/Theme SideEffect calls\n3. Fixed Background Crashes & Resource Leaks: Replaced invalid Gemini model ID across all 8 modules with gemini-2.0-flash and stopped unthrottled startup worker retry storms",
+  "apkUrl": "https://github.com/RitikkumarAI/swarix/releases/download/v3.10/swarix.apk",
+  "releasePageUrl": "https://github.com/RitikkumarAI/swarix/releases/tag/v3.10"
 }

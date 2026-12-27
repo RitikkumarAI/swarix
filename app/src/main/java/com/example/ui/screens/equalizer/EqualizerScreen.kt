@@ -145,7 +145,7 @@ fun EqualizerScreen(
         hasAppliedSuggestion = false
         coroutineScope.launch {
             try {
-                val model = Firebase.ai.generativeModel("gemini-3.8-flash")
+                val model = Firebase.ai.generativeModel("gemini-2.0-flash")
                 val prompt = """
                     You are a studio sound engineer and audio DSP mastering specialist.
                     Analyze this song:

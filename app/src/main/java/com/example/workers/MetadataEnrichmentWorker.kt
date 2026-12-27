@@ -33,7 +33,7 @@ class MetadataEnrichmentWorker(
     private val aiCache = com.example.data.preferences.AiMetadataCacheDataStore(context)
 
     private val model by lazy {
-        Firebase.ai.generativeModel("gemini-3.8-flash")
+        Firebase.ai.generativeModel("gemini-2.0-flash")
     }
 
     override suspend fun doWork(): Result {

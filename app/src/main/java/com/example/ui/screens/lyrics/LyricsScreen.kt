@@ -158,7 +158,7 @@ fun LyricsScreen(
                 return@launch
             }
             try {
-                val model = com.google.firebase.Firebase.ai.generativeModel("gemini-3.8-flash")
+                val model = com.google.firebase.Firebase.ai.generativeModel("gemini-2.0-flash")
                 val plainText = originalSyncedLines.joinToString("\n") { "[${formatTime(it.timeMs)}] ${it.text}" }
                 val prompt = "Translate the following timestamped lyrics into language '$langCode' while strictly preserving the exact time tags [mm:ss.xx] and emotional tone. Return ONLY the translated LRC format text:\n$plainText"
                 val response = withContext(kotlinx.coroutines.Dispatchers.IO) {

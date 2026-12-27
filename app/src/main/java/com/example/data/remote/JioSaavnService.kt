@@ -2,15 +2,21 @@ package com.example.data.remote
 
 import android.util.Log
 import com.example.data.local.SongEntity
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -72,16 +78,67 @@ object JioSaavnService {
     private val artistCatalogCache = ConcurrentHashMap<String, CachedArtistCatalog>()
     private val artistPortraitCache = ConcurrentHashMap<String, String>()
     private val portraitSemaphore = kotlinx.coroutines.sync.Semaphore(4)
-    @Volatile private var portraitPrefs: android.content.SharedPreferences? = null
+    private val portraitIoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Volatile private var portraitCacheFile: File? = null
+    @Volatile private var portraitSaveJob: Job? = null
+    @Volatile private var portraitInitialized = false
 
     fun initPortraitCache(context: android.content.Context) {
-        if (portraitPrefs != null) return
-        val prefs = context.applicationContext.getSharedPreferences("swarix_artist_portraits", android.content.Context.MODE_PRIVATE)
-        portraitPrefs = prefs
-        prefs.all.forEach { (k, v) ->
-            val str = v as? String
-            if (!str.isNullOrBlank() && !str.contains("wikimedia") && !str.contains("unsplash")) {
-                artistPortraitCache[k] = str
+        if (portraitInitialized) return
+        portraitInitialized = true
+        val appCtx = context.applicationContext
+        val cacheFile = File(appCtx.filesDir, "artist_portraits.json")
+        portraitCacheFile = cacheFile
+        if (cacheFile.exists()) {
+            try {
+                val json = JSONObject(cacheFile.readText())
+                val keys = json.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val str = json.optString(k, "")
+                    if (str.isNotBlank() && !str.contains("wikimedia") && !str.contains("unsplash")) {
+                        artistPortraitCache[k] = str
+                    }
+                }
+                return
+            } catch (_: Exception) {
+            }
+        }
+        // One-time migration from legacy SharedPreferences without ever calling SharedPreferences.apply() again
+        try {
+            val prefs = appCtx.getSharedPreferences("swarix_artist_portraits", android.content.Context.MODE_PRIVATE)
+            var migratedAny = false
+            prefs.all.forEach { (k, v) ->
+                val str = v as? String
+                if (!str.isNullOrBlank() && !str.contains("wikimedia") && !str.contains("unsplash")) {
+                    artistPortraitCache[k] = str
+                    migratedAny = true
+                }
+            }
+            if (migratedAny) {
+                schedulePortraitPersist()
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun schedulePortraitPersist() {
+        val file = portraitCacheFile ?: return
+        portraitSaveJob?.cancel()
+        portraitSaveJob = portraitIoScope.launch {
+            delay(1_200L)
+            try {
+                val json = JSONObject()
+                artistPortraitCache.entries.forEach { (k, v) ->
+                    if (v.isNotBlank()) json.put(k, v)
+                }
+                val tmp = File(file.parentFile, "${file.name}.tmp")
+                tmp.writeText(json.toString())
+                if (!tmp.renameTo(file)) {
+                    file.writeText(json.toString())
+                    tmp.delete()
+                }
+            } catch (_: Exception) {
             }
         }
     }
@@ -727,14 +784,19 @@ object JioSaavnService {
         )
         val resolved = resolveSingleItunesTrackToJioSaavn(fakeEntity)
         if (resolved.contentUri.isNotBlank() &&
+            resolved.isAvailable &&
             !resolved.contentUri.contains("audio-ssl.itunes.apple.com") &&
+            !resolved.contentUri.contains("preview.saavncdn.com") &&
             (needsUpgrade || resolved.contentUri != song.contentUri)
         ) {
             song.copy(
                 contentUri = resolved.contentUri,
                 durationMs = maxOf(song.durationMs, resolved.durationMs),
-                artworkUri = song.artworkUri.ifBlank { resolved.artworkUri }
+                artworkUri = song.artworkUri.ifBlank { resolved.artworkUri },
+                isAvailable = true
             )
+        } else if (song.contentUri.contains("audio-ssl.itunes.apple.com") || song.contentUri.contains("preview.saavncdn.com")) {
+            song.copy(contentUri = "", isAvailable = false)
         } else {
             song
         }
@@ -807,15 +869,17 @@ object JioSaavnService {
             val normCand = cand.title.lowercase().replace(Regex("[^\\p{L}\\p{N}]"), "")
             cand.durationMs >= 60_000L && (normCand == normItunesTitle || (normItunesTitle.length >= 4 && normCand.contains(normItunesTitle)))
         }
-        return if (audiusMatch != null) {
+        return if (audiusMatch != null && audiusMatch.contentUri.isNotBlank()) {
             audiusMatch.copy(
                 title = itunesSong.title.ifBlank { audiusMatch.title },
                 artist = itunesSong.artist.ifBlank { audiusMatch.artist },
                 artworkUri = itunesSong.artworkUri.ifBlank { audiusMatch.artworkUri },
-                language = itunesSong.language.ifBlank { audiusMatch.language }
+                language = itunesSong.language.ifBlank { audiusMatch.language },
+                isAvailable = true
             )
         } else {
-            itunesSong
+            // Never return a 30s Apple/Saavn preview URL as a fake playable full song
+            itunesSong.copy(contentUri = "", isAvailable = false)
         }
     }
 
@@ -1465,7 +1529,7 @@ object JioSaavnService {
             if (resolved.isNotBlank()) {
                 resolved = upgradePortraitResolution(resolved)
                 artistPortraitCache[key] = resolved
-                portraitPrefs?.edit()?.putString(key, resolved)?.apply()
+                schedulePortraitPersist()
             }
             resolved
         } finally {

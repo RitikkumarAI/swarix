@@ -45,9 +45,9 @@ class SwarixApplication : Application(), ImageLoaderFactory {
         super.onCreate()
         initNotificationChannels()
         setupGlobalCrashHandler()
-        com.example.data.remote.JioSaavnService.initPortraitCache(this)
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-            kotlinx.coroutines.delay(1500L)
+            com.example.data.remote.JioSaavnService.initPortraitCache(this@SwarixApplication)
+            kotlinx.coroutines.delay(2500L)
             listOf(
                 "Arijit Singh", "Sonu Nigam", "Udit Narayan", "Kumar Sanu",
                 "KK", "Shreya Ghoshal", "Atif Aslam", "Diljit Dosanjh",

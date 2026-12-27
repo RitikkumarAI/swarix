@@ -213,7 +213,7 @@ class VoiceCommandManager(private val context: Context) {
         // 2. Complex Natural Language Understanding via Gemini AI if online
         scope.launch {
             try {
-                val model = Firebase.ai.generativeModel("gemini-3.8-flash")
+                val model = Firebase.ai.generativeModel("gemini-2.0-flash")
                 val prompt = """
                     You are a voice assistant for the music player app Swarix.
                     User voice input: "$text"

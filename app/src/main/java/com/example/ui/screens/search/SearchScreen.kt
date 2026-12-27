@@ -142,19 +142,29 @@ fun SearchScreen(
     var selectedArtistRegion by remember { mutableStateOf<com.example.core.catalog.ArtistRegionCategory?>(null) }
     var expandAllSingersGrid by remember { mutableStateOf(false) }
 
-    val popularArtists = remember(selectedArtistRegion) {
-        com.example.core.catalog.ArtistCatalogRegistry.toDomainArtists(selectedArtistRegion)
+    val popularArtists by produceState(
+        initialValue = emptyList<com.example.core.model.Artist>(),
+        key1 = selectedArtistRegion
+    ) {
+        value = withContext(Dispatchers.Default) {
+            com.example.core.catalog.ArtistCatalogRegistry.toDomainArtists(selectedArtistRegion)
+        }
     }
 
-    val quickPickSongs = remember(allSongs) {
-        val realHits = allSongs.filter { s ->
-            val t = s.title.lowercase()
-            val a = s.artist.lowercase()
-            !t.contains("lofi") && !t.contains("lo-fi") &&
-                !t.contains("meditation") && !t.contains("zen ") &&
-                !a.contains("native american")
+    val quickPickSongs by produceState(
+        initialValue = emptyList<Song>(),
+        key1 = allSongs
+    ) {
+        value = withContext(Dispatchers.Default) {
+            val realHits = allSongs.filter { s ->
+                val t = s.title.lowercase()
+                val a = s.artist.lowercase()
+                !t.contains("lofi") && !t.contains("lo-fi") &&
+                    !t.contains("meditation") && !t.contains("zen ") &&
+                    !a.contains("native american")
+            }
+            (realHits.ifEmpty { allSongs }).sortedByDescending { it.playCount }.take(8)
         }
-        (realHits.ifEmpty { allSongs }).sortedByDescending { it.playCount }.take(8)
     }
 
     val exactArtistMatch = remember(searchQuery) {

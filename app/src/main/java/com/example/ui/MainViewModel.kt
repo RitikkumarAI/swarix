@@ -45,9 +45,13 @@ import com.example.playback.SyncSessionManager
 import com.example.ui.theme.ThemeMode
 import com.google.firebase.Firebase
 import com.google.firebase.ai.ai
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -349,16 +353,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _recommendedForYou = MutableStateFlow<List<Song>>(emptyList())
     val recommendedForYou: StateFlow<List<Song>> = _recommendedForYou.asStateFlow()
 
+    private val _playbackStatusMessage = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val playbackStatusMessage: SharedFlow<String> = _playbackStatusMessage.asSharedFlow()
+
     init {
         viewModelScope.launch {
             repository.initializeCatalogIfEmpty()
             refreshUserTasteProfile()
             refreshQualityMetrics()
-            // Schedule background AI metadata enrichment service for audio files
+            // Schedule periodic AI metadata enrichment only (never run unthrottled retries on cold launch)
             com.example.workers.MetadataEnrichmentWorker.schedulePeriodic(application)
-            com.example.workers.MetadataEnrichmentWorker.enqueueImmediate(application)
-            // Fetch live Global + India charts (JioSaavn Charts, Apple Music RSS Top 25, Audius Trending) in background
+            // Fetch live Global + India charts after initial UI settles
             launch(Dispatchers.IO) {
+                delay(3_500L)
                 repository.refreshLiveChartsCatalog()
             }
         }
@@ -787,19 +794,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun playSong(song: Song, customQueue: List<Song>? = null, sourceOverride: String? = null) {
+        val sanitizedQueue = customQueue?.filter { item ->
+            item.isLocal || (item.contentUri.isNotBlank() &&
+                !item.contentUri.contains("audio-ssl.itunes.apple.com") &&
+                !item.contentUri.contains("preview.saavncdn.com"))
+        }?.ifEmpty { null }
+
         // Lazily upgrade iTunes/Apple bridge or unresolved online tracks to full-length streams on tap
         if (song.id.startsWith("itunes_") ||
             song.id.startsWith("apple_") ||
             song.contentUri.contains("audio-ssl.itunes.apple.com") ||
+            song.contentUri.contains("preview.saavncdn.com") ||
             (!song.isLocal && song.contentUri.isBlank())
         ) {
             viewModelScope.launch {
                 val upgraded = repository.resolvePlayableSong(song)
-                playSongResolved(upgraded, customQueue, sourceOverride)
+                if (!upgraded.isLocal && (!upgraded.isAvailable || upgraded.contentUri.isBlank())) {
+                    _playbackStatusMessage.tryEmit("Full stream unavailable for \"${song.title}\" right now.")
+                    return@launch
+                }
+                val finalQueue = sanitizedQueue?.let { listOf(upgraded) + it.filterNot { q -> q.id == upgraded.id } }
+                playSongResolved(upgraded, finalQueue, sourceOverride)
             }
             return
         }
-        playSongResolved(song, customQueue, sourceOverride)
+        playSongResolved(song, sanitizedQueue, sourceOverride)
     }
 
     private fun playSongResolved(song: Song, customQueue: List<Song>? = null, sourceOverride: String? = null) {
@@ -1337,7 +1356,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     "{id: '${s.id}', title: '${s.title}', artist: '${s.artist}', genre: '${s.genre}', mood: '${s.mood}'}"
                 }.joinToString(",\n")
 
-                val model = Firebase.ai.generativeModel("gemini-3.8-flash")
+                val model = Firebase.ai.generativeModel("gemini-2.0-flash")
                 val prompt = """
                     You are an intelligent music queue curator and dynamic smart DJ.
                     Reorder the following music playback queue based on the current time of day ($timeOfDay, hour $hour:00) and user habits (favorite artists: ${topArtists.joinToString()}, preferred genres: ${topGenres.joinToString()}).

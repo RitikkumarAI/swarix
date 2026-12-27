@@ -273,4 +273,62 @@ class SwarixStabilityAndAudioThemeTest {
         // Blank encrypted string safely yields empty instead of throwing
         assertEquals("", com.example.data.remote.JioSaavnService.decryptMediaUrl("", "160"))
     }
+
+    @Test
+    fun `truncated online cache under 350KB is purged and preview streams are blocked`(): Unit = runBlocking {
+        val cacheDir = java.io.File(context.filesDir, "swarix_audio_cache").apply { mkdirs() }
+        val truncatedOnlineFile = java.io.File(cacheDir, "saavn_truncated_poison.m4a").apply {
+            writeBytes(ByteArray(120_000))
+        }
+        val validOnlineFile = java.io.File(cacheDir, "saavn_valid_full.m4a").apply {
+            writeBytes(ByteArray(400_000))
+        }
+        val validLocalFile = java.io.File(cacheDir, "local_short_ring.m4a").apply {
+            writeBytes(ByteArray(50_000))
+        }
+
+        val cacheManager = com.example.core.cache.LocalStorageCacheManager.getInstance(context)
+        cacheManager.verifyCacheIntegrityNow()
+
+        assertFalse("Truncated <350KB online file must be deleted", truncatedOnlineFile.exists())
+        assertFalse("Truncated online track must not report cached", cacheManager.isSongCached("saavn_truncated_poison"))
+        assertNull("Truncated online track must not resolve a cache URI", cacheManager.getCachedFileUri("saavn_truncated_poison"))
+
+        assertTrue("Valid >=350KB online track must be kept", validOnlineFile.exists())
+        assertTrue("Valid online track must report cached", cacheManager.isSongCached("saavn_valid_full"))
+        assertTrue("Local file under 350KB must remain cached", validLocalFile.exists())
+
+        val playerManager = PlayerManager.getInstance(context)
+        val applePreview = Song(
+            id = "apple_prev_1",
+            title = "Preview Clip",
+            artist = "Test",
+            album = "Test",
+            durationMs = 30_000L,
+            contentUri = "https://audio-ssl.itunes.apple.com/itunes-assets/test_preview.m4a"
+        )
+        val saavnPreview = Song(
+            id = "saavn_prev_2",
+            title = "Saavn Preview",
+            artist = "Test",
+            album = "Test",
+            durationMs = 30_000L,
+            contentUri = "https://preview.saavncdn.com/123/test_96_p.mp4"
+        )
+        assertEquals(
+            "Apple 30s preview URI must be blocked from ExoPlayer MediaItem",
+            android.net.Uri.EMPTY,
+            playerManager.toMediaItem(applePreview).localConfiguration?.uri
+        )
+        assertEquals(
+            "Saavn preview URI must be blocked from ExoPlayer MediaItem",
+            android.net.Uri.EMPTY,
+            playerManager.toMediaItem(saavnPreview).localConfiguration?.uri
+        )
+
+        validOnlineFile.delete()
+        validLocalFile.delete()
+        cacheManager.verifyCacheIntegrityNow()
+        Unit
+    }
 }

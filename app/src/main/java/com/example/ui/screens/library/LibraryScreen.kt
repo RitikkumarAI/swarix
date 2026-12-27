@@ -54,8 +54,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -75,6 +78,14 @@ import com.example.core.model.Song
 import com.example.ui.components.SongRowItem
 import com.example.ui.theme.AccentPurple
 import com.example.ui.theme.LocalSwarixColors
+
+private data class LibraryDerivedData(
+    val deviceStorageSongs: List<Song> = emptyList(),
+    val smartFolders: List<Triple<String, List<Song>, String>> = emptyList(),
+    val artists: List<Artist> = emptyList(),
+    val albums: List<Triple<String, String, String>> = emptyList(),
+    val smartTags: List<String> = listOf("All Tags")
+)
 
 @Composable
 fun LibraryScreen(
@@ -106,47 +117,69 @@ fun LibraryScreen(
     var activeMenuPlaylistId by remember { mutableStateOf<Long?>(null) }
     val tabs = listOf("Playlists", "Device Storage", "Smart Folders", "Songs", "Artists", "Albums", "Offline Music")
 
-    val deviceStorageSongs = remember(allSongs) {
-        allSongs.filter { it.isLocal || it.contentUri.startsWith("content://") || it.contentUri.startsWith("file://") }
-    }
-
-    val smartFolders = remember(allSongs) {
-        allSongs.groupBy { song ->
-            val genre = if (song.genre.isNotBlank() && song.genre != "Unknown") song.genre else "Indie Acoustic"
-            val mood = if (song.mood.isNotBlank() && song.mood != "Unknown") song.mood else "Chill"
-            "$genre ($mood)"
-        }.map { (folderName, songs) ->
-            Triple(folderName, songs, songs.firstOrNull()?.artworkUri ?: "")
-        }.sortedByDescending { it.second.size }
-    }
-
-    val artists = remember(allSongs) {
-        allSongs.groupBy { it.artist }.map { (name, songs) ->
-            Artist(name, songs.size, songs.firstOrNull()?.artworkUri ?: "")
+    val derivedLibrary by produceState(
+        initialValue = LibraryDerivedData(),
+        key1 = allSongs
+    ) {
+        value = withContext(Dispatchers.Default) {
+            val deviceSongs = allSongs.filter {
+                it.isLocal || it.contentUri.startsWith("content://") || it.contentUri.startsWith("file://")
+            }
+            val folders = allSongs.groupBy { song ->
+                val genre = if (song.genre.isNotBlank() && song.genre != "Unknown") song.genre else "Indie Acoustic"
+                val mood = if (song.mood.isNotBlank() && song.mood != "Unknown") song.mood else "Chill"
+                "$genre ($mood)"
+            }.map { (folderName, songs) ->
+                Triple(folderName, songs, songs.firstOrNull()?.artworkUri ?: "")
+            }.sortedByDescending { it.second.size }
+            val artistList = allSongs.groupBy { it.artist }.map { (name, songs) ->
+                Artist(name, songs.size, songs.firstOrNull()?.artworkUri ?: "")
+            }
+            val albumList = allSongs.groupBy { it.album.ifEmpty { "Single" } }
+                .map { (name, songs) ->
+                    Triple(name, songs.firstOrNull()?.artist ?: "", songs.firstOrNull()?.artworkUri ?: "")
+                }
+            val tags = listOf("All Tags") + allSongs.mapNotNull {
+                if (it.genre.isNotBlank() && it.genre != "Unknown") "${it.genre} • ${it.mood}" else null
+            }.distinct().take(8)
+            LibraryDerivedData(
+                deviceStorageSongs = deviceSongs,
+                smartFolders = folders,
+                artists = artistList,
+                albums = albumList,
+                smartTags = tags
+            )
         }
     }
-
-    val albums = remember(allSongs) {
-        allSongs.groupBy { it.album.ifEmpty { "Single" } }
-            .map { (name, songs) ->
-                Triple(name, songs.firstOrNull()?.artist ?: "", songs.firstOrNull()?.artworkUri ?: "")
-            }
-    }
+    val deviceStorageSongs = derivedLibrary.deviceStorageSongs
+    val smartFolders = derivedLibrary.smartFolders
+    val artists = derivedLibrary.artists
+    val albums = derivedLibrary.albums
+    val smartTags = derivedLibrary.smartTags
 
     var showCreateDialog by remember { mutableStateOf(false) }
     var newPlaylistName by remember { mutableStateOf("") }
     var newPlaylistDesc by remember { mutableStateOf("") }
 
     var selectedSmartTag by remember { mutableStateOf<String?>(null) }
-    val smartTags = remember(allSongs) {
-        listOf("All Tags") + allSongs.mapNotNull { if (it.genre.isNotBlank() && it.genre != "Unknown") "${it.genre} • ${it.mood}" else null }.distinct().take(8)
+    val displayedSongs by produceState(
+        initialValue = allSongs,
+        key1 = allSongs,
+        key2 = selectedSmartTag
+    ) {
+        value = if (selectedSmartTag == null) allSongs
+        else withContext(Dispatchers.Default) {
+            allSongs.filter { "${it.genre} • ${it.mood}" == selectedSmartTag }
+        }
     }
-    val displayedSongs = remember(allSongs, selectedSmartTag) {
-        if (selectedSmartTag == null) allSongs
-        else allSongs.filter { "${it.genre} • ${it.mood}" == selectedSmartTag }
-    }
-    val offlineSongs = remember(allSongs, cachedSongIds) {
-        allSongs.filter { it.isLocal || cachedSongIds.contains(it.id) }
+    val offlineSongs by produceState(
+        initialValue = emptyList<Song>(),
+        key1 = allSongs,
+        key2 = cachedSongIds
+    ) {
+        value = withContext(Dispatchers.Default) {
+            allSongs.filter { it.isLocal || cachedSongIds.contains(it.id) }
+        }
     }
 
     if (showCreateDialog) {

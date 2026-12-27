@@ -16,8 +16,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,6 +39,7 @@ import androidx.compose.material.icons.filled.ThumbDownOffAlt
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.unit.IntOffset
 import kotlinx.coroutines.delay
 import androidx.compose.foundation.shape.CircleShape
@@ -94,7 +96,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -191,33 +192,43 @@ fun NowPlayingScreen(
     var testQualityMode by remember(selectedSoundstageMode) { mutableStateOf(selectedSoundstageMode) }
     var isTestingAudio by remember { mutableStateOf(false) }
 
-    // Instant local ranked recommendations based on Hybrid AI acoustic, taste, language & mood scoring
-    val localRecommendations = remember(song.id, allSongs, selectedRecFilter, userProfile, personalizationEnabled, dismissedRecIds) {
-        val eligibleLocal = if (dismissedRecIds.isEmpty()) allSongs else allSongs.filterNot { it.id in dismissedRecIds }
-        SmartRecommendationEngine.getRankedRecommendations(
-            baseSong = song,
-            pool = eligibleLocal,
-            filter = selectedRecFilter,
-            limit = 8,
-            userProfile = userProfile,
-            sessionHistory = sessionHistory,
-            personalizationEnabled = personalizationEnabled
-        )
+    // Off-main-thread hybrid AI acoustic, taste, language & mood scoring
+    val localRecommendations by produceState(
+        initialValue = emptyList<Song>(),
+        song.id, allSongs, selectedRecFilter, userProfile, personalizationEnabled, dismissedRecIds
+    ) {
+        value = withContext(Dispatchers.Default) {
+            val eligibleLocal = if (dismissedRecIds.isEmpty()) allSongs else allSongs.filterNot { it.id in dismissedRecIds }
+            SmartRecommendationEngine.getRankedRecommendations(
+                baseSong = song,
+                pool = eligibleLocal,
+                filter = selectedRecFilter,
+                limit = 8,
+                userProfile = userProfile,
+                sessionHistory = sessionHistory,
+                personalizationEnabled = personalizationEnabled
+            )
+        }
     }
 
-    val displayRecommendations = remember(localRecommendations, onlineRadioSongs, selectedRecFilter, userProfile, personalizationEnabled, dismissedRecIds) {
-        val merged = (localRecommendations + onlineRadioSongs)
-            .distinctBy { it.id }
-            .filterNot { it.id in dismissedRecIds }
-        SmartRecommendationEngine.getRankedRecommendations(
-            baseSong = song,
-            pool = merged,
-            filter = selectedRecFilter,
-            limit = 8,
-            userProfile = userProfile,
-            sessionHistory = sessionHistory,
-            personalizationEnabled = personalizationEnabled
-        )
+    val displayRecommendations by produceState(
+        initialValue = emptyList<Song>(),
+        song.id, localRecommendations, onlineRadioSongs, selectedRecFilter, userProfile, personalizationEnabled, dismissedRecIds
+    ) {
+        value = withContext(Dispatchers.Default) {
+            val merged = (localRecommendations + onlineRadioSongs)
+                .distinctBy { it.id }
+                .filterNot { it.id in dismissedRecIds }
+            SmartRecommendationEngine.getRankedRecommendations(
+                baseSong = song,
+                pool = merged,
+                filter = selectedRecFilter,
+                limit = 8,
+                userProfile = userProfile,
+                sessionHistory = sessionHistory,
+                personalizationEnabled = personalizationEnabled
+            )
+        }
     }
 
     LaunchedEffect(song.id, recRefreshTrigger) {
@@ -347,9 +358,8 @@ fun NowPlayingScreen(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
-                    .blur(if (isBatterySaverEngaged) 8.dp else 24.dp)
                     .graphicsLayer {
-                        alpha = if (isBatterySaverEngaged) 0.15f else 0.35f
+                        alpha = if (isBatterySaverEngaged) 0.12f else 0.22f
                         scaleX = 1.25f
                         scaleY = 1.25f
                     }
@@ -380,17 +390,23 @@ fun NowPlayingScreen(
                 )
         )
 
-        val scrollState = rememberScrollState()
+        val listState = rememberLazyListState()
 
-        Column(
+        LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .systemBarsPadding()
-                .verticalScroll(scrollState)
                 .padding(horizontal = 20.dp, vertical = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            item(key = "top_stage") {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
             // Top Bar
             Row(
                 modifier = Modifier
@@ -680,7 +696,10 @@ fun NowPlayingScreen(
                     )
                 )
             }
+            }
+            }
 
+            item(key = "controls_card") {
             // Frosted Glass Morphic Container for Song Details & Controls
             Surface(
                 modifier = Modifier
@@ -1131,19 +1150,22 @@ fun NowPlayingScreen(
                             )
                         }
                     }
+                }
+            }
+            }
 
-                    // ==========================================
-                    // SECTION 1: AI Recommendations (Sonic & Mood Match)
-                    // ==========================================
-                    if (displayRecommendations.isNotEmpty() || isLoadingRecommendations) {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp)),
-                            color = artworkPalette.surfaceDark.copy(alpha = 0.65f),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.08f))
-                        ) {
+            // ==========================================
+            // SECTION 1: AI Recommendations (Sonic & Mood Match)
+            // ==========================================
+            if (displayRecommendations.isNotEmpty() || isLoadingRecommendations) {
+                item(key = "ai_recommendations") {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp)),
+                        color = artworkPalette.surfaceDark.copy(alpha = 0.65f),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.08f))
+                    ) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1357,18 +1379,19 @@ fun NowPlayingScreen(
                             }
                         }
                     }
+                }
 
-                    // ==========================================
-                    // SECTION 2: Ultra Studio Master Soundstage Engine (Sliding Style)
-                    // ==========================================
-                    Spacer(modifier = Modifier.height(14.dp))
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp)),
-                        color = Color(0xFF141517),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF2E332E))
-                    ) {
+            // ==========================================
+            // SECTION 2: Ultra Studio Master Soundstage Engine (Sliding Style)
+            // ==========================================
+            item(key = "soundstage_engine") {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp)),
+                    color = Color(0xFF141517),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF2E332E))
+                ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1556,18 +1579,19 @@ fun NowPlayingScreen(
                             }
                         }
                     }
+                }
 
-                    // ==========================================
-                    // SECTION 3: Spotify-Inspired Real-Time Synced Lyrics Card (Parrot Green & Gold)
-                    // ==========================================
-                    Spacer(modifier = Modifier.height(14.dp))
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(20.dp))
-                            .clickable { onOpenLyrics() },
-                        color = Color.Transparent
-                    ) {
+            // ==========================================
+            // SECTION 3: Spotify-Inspired Real-Time Synced Lyrics Card (Parrot Green & Gold)
+            // ==========================================
+            item(key = "live_lyrics") {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .clickable { onOpenLyrics() },
+                    color = Color.Transparent
+                ) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1631,8 +1655,7 @@ fun NowPlayingScreen(
                             }
                         }
                     }
-                    Spacer(modifier = Modifier.height(24.dp))
-                }
+                Spacer(modifier = Modifier.height(24.dp))
             }
         }
 

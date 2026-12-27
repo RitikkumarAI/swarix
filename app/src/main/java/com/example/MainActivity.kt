@@ -27,16 +27,18 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -153,7 +155,7 @@ fun configureAppCheck(context: Context, intent: Intent?) {
                 )
                 prefs.edit()
                     .putString(DEBUG_SECRET_KEY, debugToken)
-                    .commit()
+                    .apply()
                 Log.d(TAG, "App Check debug secret configured successfully.")
             }
             FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
@@ -201,54 +203,16 @@ fun SwarixApp(mainViewModel: MainViewModel) {
         return
     }
 
-    // Phase 3: Main Swarix Application Dashboard
+    // Phase 3: Main Swarix Application Dashboard (collect ONLY shell-level flows here so per-tab/background updates don't recompose the whole tree)
     val currentTab by mainViewModel.currentTab.collectAsStateWithLifecycle()
     val activeSubScreen by mainViewModel.activeSubScreen.collectAsStateWithLifecycle()
     val currentSong by mainViewModel.currentSong.collectAsStateWithLifecycle()
     val isPlaying by mainViewModel.isPlaying.collectAsStateWithLifecycle()
     val durationMs by mainViewModel.durationMs.collectAsStateWithLifecycle()
-    val queue by mainViewModel.queue.collectAsStateWithLifecycle()
-    val queueIndex by mainViewModel.queueIndex.collectAsStateWithLifecycle()
-    val isShuffle by mainViewModel.isShuffle.collectAsStateWithLifecycle()
-    val repeatMode by mainViewModel.repeatMode.collectAsStateWithLifecycle()
-    val equalizerState by mainViewModel.equalizerState.collectAsStateWithLifecycle()
-    val audioQuality by mainViewModel.audioQuality.collectAsStateWithLifecycle()
-    val themeMode by mainViewModel.themeMode.collectAsStateWithLifecycle()
-    val crossfadeEnabled by mainViewModel.crossfadeEnabled.collectAsStateWithLifecycle()
-    val crossfadeSeconds by mainViewModel.crossfadeSeconds.collectAsStateWithLifecycle()
-    val gaplessPlayback by mainViewModel.gaplessPlayback.collectAsStateWithLifecycle()
-    val sleepTimerMinutesRemaining by mainViewModel.sleepTimerMinutesRemaining.collectAsStateWithLifecycle()
-    val isSleepTimerFading by mainViewModel.isSleepTimerFading.collectAsStateWithLifecycle()
-    val sleepTimerFadeSeconds by mainViewModel.sleepTimerFadeSeconds.collectAsStateWithLifecycle()
 
-    val allSongs by mainViewModel.allSongs.collectAsStateWithLifecycle()
-    val favoriteSongs by mainViewModel.favoriteSongs.collectAsStateWithLifecycle()
-    val recentlyPlayed by mainViewModel.recentlyPlayed.collectAsStateWithLifecycle()
-    val playlists by mainViewModel.playlists.collectAsStateWithLifecycle()
-    val selectedPlaylist by mainViewModel.selectedPlaylist.collectAsStateWithLifecycle()
-    val playlistSongs by mainViewModel.playlistSongs.collectAsStateWithLifecycle()
-    val dailyMixes by mainViewModel.dailyMixes.collectAsStateWithLifecycle()
-    val topArtists by mainViewModel.topArtistsSpotlight.collectAsStateWithLifecycle()
-    val currentSyncSong by mainViewModel.currentSyncSong.collectAsStateWithLifecycle()
-    val selectedArtist by mainViewModel.selectedArtist.collectAsStateWithLifecycle()
-    val language by mainViewModel.language.collectAsStateWithLifecycle()
-    val region by mainViewModel.region.collectAsStateWithLifecycle()
-    val bassHapticsEnabled by mainViewModel.bassHapticsEnabled.collectAsStateWithLifecycle()
-    val bassHapticsIntensity by mainViewModel.bassHapticsIntensity.collectAsStateWithLifecycle()
-    val isDspEnabled by mainViewModel.isDspEnabled.collectAsStateWithLifecycle()
-
-    val batteryLevel by mainViewModel.batteryLevel.collectAsStateWithLifecycle()
-    val isLowBattery by mainViewModel.isLowBattery.collectAsStateWithLifecycle()
-    val isBatterySaverEngaged by mainViewModel.isBatterySaverEngaged.collectAsStateWithLifecycle()
     val availableUpdate by mainViewModel.availableUpdate.collectAsStateWithLifecycle()
     val isDownloadingUpdate by mainViewModel.isDownloadingUpdate.collectAsStateWithLifecycle()
     val updateDownloadProgress by mainViewModel.updateDownloadProgress.collectAsStateWithLifecycle()
-    val audioNormalizationEnabled by mainViewModel.audioNormalizationEnabled.collectAsStateWithLifecycle()
-    val smartAutoplayEnabled by mainViewModel.smartAutoplayEnabled.collectAsStateWithLifecycle()
-    val personalizationEnabled by mainViewModel.personalizationEnabled.collectAsStateWithLifecycle()
-    val explorationRatePct by mainViewModel.explorationRatePct.collectAsStateWithLifecycle()
-    val userTasteProfile by mainViewModel.userTasteProfile.collectAsStateWithLifecycle()
-    val soundstageMode by mainViewModel.soundstageMode.collectAsStateWithLifecycle()
     val context = androidx.compose.ui.platform.LocalContext.current
 
     var showVoiceCommandSheet by remember { mutableStateOf(false) }
@@ -256,6 +220,14 @@ fun SwarixApp(mainViewModel: MainViewModel) {
 
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+
+    LaunchedEffect(mainViewModel) {
+        mainViewModel.playbackStatusMessage.collect { msg ->
+            if (msg.isNotBlank()) {
+                snackbarHostState.showSnackbar(msg)
+            }
+        }
+    }
 
     // Handle Hardware Back Button
     BackHandler(enabled = activeSubScreen != SubScreen.NONE || currentTab != NavItem.HOME) {
@@ -296,12 +268,14 @@ fun SwarixApp(mainViewModel: MainViewModel) {
                         .fillMaxWidth()
                         .background(Color.Transparent)
                 ) {
-                    // Persistent Mini Player (collects progressMs in isolation to prevent whole-Scaffold recompositions every 500ms)
+                    // Persistent Mini Player (collects queue & progress in isolation so background tail updates never recompose parent Scaffold)
                     AnimatedVisibility(
                         visible = currentSong != null,
                         enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
                         exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
                     ) {
+                        val queue by mainViewModel.queue.collectAsStateWithLifecycle()
+                        val queueIndex by mainViewModel.queueIndex.collectAsStateWithLifecycle()
                         MiniPlayer(
                             song = currentSong,
                             nextSong = if (queueIndex in 0 until queue.size - 1) queue[queueIndex + 1] else null,
@@ -343,13 +317,25 @@ fun SwarixApp(mainViewModel: MainViewModel) {
                         }
                     }
             ) {
-                val saveableStateHolder = rememberSaveableStateHolder()
-                saveableStateHolder.SaveableStateProvider(currentTab) {
-                when (currentTab) {
-                    NavItem.HOME -> {
-                    // Collect friendActivity & home recommendations locally inside HOME so updates don't recompose other tabs
+                val visitedTabs = remember {
+                    mutableStateMapOf<NavItem, Boolean>().apply {
+                        put(NavItem.HOME, true)
+                    }
+                }
+                visitedTabs[currentTab] = true
+
+                // Keep visited tabs warm in composition while completely skipping layout/measure/draw for inactive tabs
+                TabKeepAliveSlot(
+                    isActive = currentTab == NavItem.HOME,
+                    visited = visitedTabs[NavItem.HOME] == true
+                ) {
+                    val allSongs by mainViewModel.allSongs.collectAsStateWithLifecycle()
+                    val recentlyPlayed by mainViewModel.recentlyPlayed.collectAsStateWithLifecycle()
+                    val playlists by mainViewModel.playlists.collectAsStateWithLifecycle()
                     val friendActivity by mainViewModel.friendActivity.collectAsStateWithLifecycle()
                     val recommendedForYou by mainViewModel.recommendedForYou.collectAsStateWithLifecycle()
+                    val topArtists by mainViewModel.topArtistsSpotlight.collectAsStateWithLifecycle()
+                    val dailyMixes by mainViewModel.dailyMixes.collectAsStateWithLifecycle()
                     HomeScreen(
                         allSongs = allSongs,
                         recentlyPlayed = recentlyPlayed,
@@ -417,7 +403,16 @@ fun SwarixApp(mainViewModel: MainViewModel) {
                         onProfileClick = { mainViewModel.selectTab(NavItem.SETTINGS) }
                     )
                 }
-                NavItem.SEARCH -> {
+
+                TabKeepAliveSlot(
+                    isActive = currentTab == NavItem.SEARCH,
+                    visited = visitedTabs[NavItem.SEARCH] == true
+                ) {
+                    val allSongs by mainViewModel.allSongs.collectAsStateWithLifecycle()
+                    val playlists by mainViewModel.playlists.collectAsStateWithLifecycle()
+                    val recentlyPlayed by mainViewModel.recentlyPlayed.collectAsStateWithLifecycle()
+                    val userTasteProfile by mainViewModel.userTasteProfile.collectAsStateWithLifecycle()
+                    val personalizationEnabled by mainViewModel.personalizationEnabled.collectAsStateWithLifecycle()
                     SearchScreen(
                         allSongs = allSongs,
                         currentPlayingSong = currentSong,
@@ -447,7 +442,7 @@ fun SwarixApp(mainViewModel: MainViewModel) {
                             mainViewModel.openRemotePlaylist(bundle)
                         },
                         onFavoriteToggle = { mainViewModel.toggleFavorite(it) },
-                        onSavePlaylist = { title, songs ->
+                        onSavePlaylist = { title, _ ->
                             mainViewModel.createPlaylist(title, "Curated by Swarix AI Voice Search")
                             scope.launch {
                                 snackbarHostState.showSnackbar("Playlist \"$title\" saved to your Library!")
@@ -457,7 +452,12 @@ fun SwarixApp(mainViewModel: MainViewModel) {
                         onClearRecentSearches = { mainViewModel.clearRecentSearches() }
                     )
                 }
-                NavItem.AI -> {
+
+                TabKeepAliveSlot(
+                    isActive = currentTab == NavItem.AI,
+                    visited = visitedTabs[NavItem.AI] == true
+                ) {
+                    val allSongs by mainViewModel.allSongs.collectAsStateWithLifecycle()
                     SwarixAiScreen(
                         catalogSongs = allSongs,
                         currentPlayingSong = currentSong,
@@ -468,7 +468,7 @@ fun SwarixApp(mainViewModel: MainViewModel) {
                             }
                         },
                         onSongClick = { mainViewModel.playSong(it) },
-                        onSavePlaylist = { title, songs ->
+                        onSavePlaylist = { title, _ ->
                             mainViewModel.createPlaylist(title, "Curated by Swarix AI")
                             scope.launch {
                                 snackbarHostState.showSnackbar("Playlist \"$title\" saved to your Library!")
@@ -476,7 +476,14 @@ fun SwarixApp(mainViewModel: MainViewModel) {
                         }
                     )
                 }
-                NavItem.LIBRARY -> {
+
+                TabKeepAliveSlot(
+                    isActive = currentTab == NavItem.LIBRARY,
+                    visited = visitedTabs[NavItem.LIBRARY] == true
+                ) {
+                    val allSongs by mainViewModel.allSongs.collectAsStateWithLifecycle()
+                    val favoriteSongs by mainViewModel.favoriteSongs.collectAsStateWithLifecycle()
+                    val playlists by mainViewModel.playlists.collectAsStateWithLifecycle()
                     LibraryScreen(
                         allSongs = allSongs,
                         favoriteSongs = favoriteSongs,
@@ -527,8 +534,33 @@ fun SwarixApp(mainViewModel: MainViewModel) {
                         }
                     )
                 }
-                NavItem.SETTINGS -> {
+
+                TabKeepAliveSlot(
+                    isActive = currentTab == NavItem.SETTINGS,
+                    visited = visitedTabs[NavItem.SETTINGS] == true
+                ) {
                     val recommendationMetrics by mainViewModel.recommendationMetrics.collectAsStateWithLifecycle()
+                    val allSongs by mainViewModel.allSongs.collectAsStateWithLifecycle()
+                    val themeMode by mainViewModel.themeMode.collectAsStateWithLifecycle()
+                    val audioQuality by mainViewModel.audioQuality.collectAsStateWithLifecycle()
+                    val equalizerState by mainViewModel.equalizerState.collectAsStateWithLifecycle()
+                    val crossfadeEnabled by mainViewModel.crossfadeEnabled.collectAsStateWithLifecycle()
+                    val crossfadeSeconds by mainViewModel.crossfadeSeconds.collectAsStateWithLifecycle()
+                    val sleepTimerMinutesRemaining by mainViewModel.sleepTimerMinutesRemaining.collectAsStateWithLifecycle()
+                    val sleepTimerSecondsRemaining by mainViewModel.sleepTimerSecondsRemaining.collectAsStateWithLifecycle()
+                    val isSleepTimerFading by mainViewModel.isSleepTimerFading.collectAsStateWithLifecycle()
+                    val sleepTimerFadeSeconds by mainViewModel.sleepTimerFadeSeconds.collectAsStateWithLifecycle()
+                    val language by mainViewModel.language.collectAsStateWithLifecycle()
+                    val region by mainViewModel.region.collectAsStateWithLifecycle()
+                    val batteryLevel by mainViewModel.batteryLevel.collectAsStateWithLifecycle()
+                    val isLowBattery by mainViewModel.isLowBattery.collectAsStateWithLifecycle()
+                    val isBatterySaverEngaged by mainViewModel.isBatterySaverEngaged.collectAsStateWithLifecycle()
+                    val bassHapticsEnabled by mainViewModel.bassHapticsEnabled.collectAsStateWithLifecycle()
+                    val bassHapticsIntensity by mainViewModel.bassHapticsIntensity.collectAsStateWithLifecycle()
+                    val audioNormalizationEnabled by mainViewModel.audioNormalizationEnabled.collectAsStateWithLifecycle()
+                    val smartAutoplayEnabled by mainViewModel.smartAutoplayEnabled.collectAsStateWithLifecycle()
+                    val personalizationEnabled by mainViewModel.personalizationEnabled.collectAsStateWithLifecycle()
+                    val explorationRatePct by mainViewModel.explorationRatePct.collectAsStateWithLifecycle()
                     SettingsScreen(
                         currentTheme = themeMode,
                         audioQuality = audioQuality,
@@ -540,7 +572,7 @@ fun SwarixApp(mainViewModel: MainViewModel) {
                         crossfadeEnabled = crossfadeEnabled,
                         crossfadeSeconds = crossfadeSeconds,
                         sleepTimerMinutesRemaining = sleepTimerMinutesRemaining,
-                        sleepTimerSecondsRemaining = mainViewModel.sleepTimerSecondsRemaining.collectAsStateWithLifecycle().value,
+                        sleepTimerSecondsRemaining = sleepTimerSecondsRemaining,
                         isSleepTimerFading = isSleepTimerFading,
                         sleepTimerFadeSeconds = sleepTimerFadeSeconds,
                         language = language,
@@ -642,8 +674,6 @@ fun SwarixApp(mainViewModel: MainViewModel) {
                     )
                 }
             }
-            }
-            }
 
             // Touch barrier preventing any tap/scroll bleed-through onto underlying tabs while SubScreens animate
             if (isSubScreenOpen) {
@@ -666,7 +696,17 @@ fun SwarixApp(mainViewModel: MainViewModel) {
                 enter = slideInVertically(initialOffsetY = { it }, animationSpec = tween(160)) + fadeIn(animationSpec = tween(130)),
                 exit = slideOutVertically(targetOffsetY = { it }, animationSpec = tween(120)) + fadeOut(animationSpec = tween(100))
             ) {
+                val isShuffle by mainViewModel.isShuffle.collectAsStateWithLifecycle()
+                val repeatMode by mainViewModel.repeatMode.collectAsStateWithLifecycle()
+                val isSleepTimerFading by mainViewModel.isSleepTimerFading.collectAsStateWithLifecycle()
+                val bassHapticsEnabled by mainViewModel.bassHapticsEnabled.collectAsStateWithLifecycle()
+                val allSongs by mainViewModel.allSongs.collectAsStateWithLifecycle()
+                val isDspEnabled by mainViewModel.isDspEnabled.collectAsStateWithLifecycle()
                 val cachedSongIds by mainViewModel.cachedSongIds.collectAsStateWithLifecycle()
+                val userTasteProfile by mainViewModel.userTasteProfile.collectAsStateWithLifecycle()
+                val personalizationEnabled by mainViewModel.personalizationEnabled.collectAsStateWithLifecycle()
+                val soundstageMode by mainViewModel.soundstageMode.collectAsStateWithLifecycle()
+                val queueIndex by mainViewModel.queueIndex.collectAsStateWithLifecycle()
                 val sessionHistorySnapshot = remember(currentSong?.id, queueIndex) {
                     mainViewModel.playerManager.getSessionHistory()
                 }
@@ -773,6 +813,9 @@ fun SwarixApp(mainViewModel: MainViewModel) {
                 exit = slideOutVertically(targetOffsetY = { it }, animationSpec = tween(120)) + fadeOut(animationSpec = tween(100))
             ) {
                 val isSmartShuffling by mainViewModel.isSmartShuffling.collectAsStateWithLifecycle()
+                val queue by mainViewModel.queue.collectAsStateWithLifecycle()
+                val queueIndex by mainViewModel.queueIndex.collectAsStateWithLifecycle()
+                val smartAutoplayEnabled by mainViewModel.smartAutoplayEnabled.collectAsStateWithLifecycle()
                 PlayQueueScreen(
                     currentSong = currentSong,
                     queue = queue,
@@ -819,6 +862,8 @@ fun SwarixApp(mainViewModel: MainViewModel) {
                 exit = slideOutVertically(targetOffsetY = { it }, animationSpec = tween(120)) + fadeOut(animationSpec = tween(100))
             ) {
                 val customPresets by mainViewModel.customPresets.collectAsStateWithLifecycle()
+                val equalizerState by mainViewModel.equalizerState.collectAsStateWithLifecycle()
+                val audioNormalizationEnabled by mainViewModel.audioNormalizationEnabled.collectAsStateWithLifecycle()
                 EqualizerScreen(
                     equalizerState = equalizerState,
                     currentSong = currentSong,
@@ -853,6 +898,7 @@ fun SwarixApp(mainViewModel: MainViewModel) {
                 enter = slideInVertically(initialOffsetY = { it }, animationSpec = tween(160)) + fadeIn(animationSpec = tween(130)),
                 exit = slideOutVertically(targetOffsetY = { it }, animationSpec = tween(120)) + fadeOut(animationSpec = tween(100))
             ) {
+                val currentSyncSong by mainViewModel.currentSyncSong.collectAsStateWithLifecycle()
                 SyncSessionScreen(
                     currentSong = currentSyncSong,
                     isPlaying = isPlaying,
@@ -862,12 +908,14 @@ fun SwarixApp(mainViewModel: MainViewModel) {
                 )
             }
 
+            val selectedPlaylist by mainViewModel.selectedPlaylist.collectAsStateWithLifecycle()
             AnimatedVisibility(
                 visible = activeSubScreen == SubScreen.PLAYLIST_DETAIL && selectedPlaylist != null,
                 enter = slideInVertically(initialOffsetY = { it }, animationSpec = tween(160)) + fadeIn(animationSpec = tween(130)),
                 exit = slideOutVertically(targetOffsetY = { it }, animationSpec = tween(120)) + fadeOut(animationSpec = tween(100))
             ) {
                 selectedPlaylist?.let { playlist ->
+                    val playlistSongs by mainViewModel.playlistSongs.collectAsStateWithLifecycle()
                     val isBatchDownloading by mainViewModel.isBatchDownloading.collectAsStateWithLifecycle()
                     val batchDownloadProgress by mainViewModel.batchDownloadProgress.collectAsStateWithLifecycle()
                     PlaylistDetailScreen(
@@ -934,6 +982,7 @@ fun SwarixApp(mainViewModel: MainViewModel) {
                 exit = slideOutVertically(targetOffsetY = { it }, animationSpec = tween(120)) + fadeOut(animationSpec = tween(100))
             ) {
                 val moodRadioVm: MoodRadioViewModel = viewModel()
+                val allSongs by mainViewModel.allSongs.collectAsStateWithLifecycle()
                 androidx.compose.runtime.LaunchedEffect(requestedVoiceMood) {
                     requestedVoiceMood?.let { mood ->
                         moodRadioVm.selectMood(mood)
@@ -973,6 +1022,9 @@ fun SwarixApp(mainViewModel: MainViewModel) {
                 enter = slideInVertically(initialOffsetY = { it }, animationSpec = tween(160)) + fadeIn(animationSpec = tween(130)),
                 exit = slideOutVertically(targetOffsetY = { it }, animationSpec = tween(120)) + fadeOut(animationSpec = tween(100))
             ) {
+                val crossfadeEnabled by mainViewModel.crossfadeEnabled.collectAsStateWithLifecycle()
+                val crossfadeSeconds by mainViewModel.crossfadeSeconds.collectAsStateWithLifecycle()
+                val gaplessPlayback by mainViewModel.gaplessPlayback.collectAsStateWithLifecycle()
                 CrossfadeSettingsScreen(
                     crossfadeEnabled = crossfadeEnabled,
                     crossfadeSeconds = crossfadeSeconds,
@@ -985,12 +1037,14 @@ fun SwarixApp(mainViewModel: MainViewModel) {
                 )
             }
             
+            val selectedArtist by mainViewModel.selectedArtist.collectAsStateWithLifecycle()
             AnimatedVisibility(
                 visible = activeSubScreen == SubScreen.ARTIST_PROFILE && selectedArtist != null,
                 enter = slideInVertically(initialOffsetY = { it }, animationSpec = tween(160)) + fadeIn(animationSpec = tween(130)),
                 exit = slideOutVertically(targetOffsetY = { it }, animationSpec = tween(120)) + fadeOut(animationSpec = tween(100))
             ) {
                 selectedArtist?.let { artist ->
+                    val allSongs by mainViewModel.allSongs.collectAsStateWithLifecycle()
                     val isBatchDownloading by mainViewModel.isBatchDownloading.collectAsStateWithLifecycle()
                     val batchDownloadProgress by mainViewModel.batchDownloadProgress.collectAsStateWithLifecycle()
                     val artistTracks = mainViewModel.artistProfileSongs.collectAsStateWithLifecycle().value
@@ -1060,6 +1114,7 @@ fun SwarixApp(mainViewModel: MainViewModel) {
     }
 
     if (showVoiceCommandSheet) {
+        val equalizerState by mainViewModel.equalizerState.collectAsStateWithLifecycle()
         VoiceCommandSheet(
             voiceManager = mainViewModel.voiceCommandManager,
             currentEqualizerState = equalizerState,
@@ -1099,5 +1154,27 @@ fun SwarixApp(mainViewModel: MainViewModel) {
             onConfirmUpdate = { mainViewModel.startUpdate(context) },
             onDismiss = { mainViewModel.dismissUpdateDialog() }
         )
+    }
+}
+
+@Composable
+private fun TabKeepAliveSlot(
+    isActive: Boolean,
+    visited: Boolean,
+    content: @Composable () -> Unit
+) {
+    if (!visited && !isActive) return
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .then(
+                if (isActive) {
+                    Modifier
+                } else {
+                    Modifier.layout { _, _ -> layout(0, 0) {} }
+                }
+            )
+    ) {
+        content()
     }
 }

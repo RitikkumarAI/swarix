@@ -38,7 +38,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -77,6 +81,7 @@ fun SwarixAiScreen(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalSwarixColors.current
+    val coroutineScope = rememberCoroutineScope()
     var inputText by remember { mutableStateOf("") }
     var showVoiceDialog by remember { mutableStateOf(false) }
 
@@ -105,55 +110,61 @@ fun SwarixAiScreen(
     fun handleUserPrompt(prompt: String) {
         if (prompt.isBlank()) return
         val userMsg = ChatMessage(senderIsUser = true, text = prompt)
-
-        val lower = prompt.lowercase()
-        val detectedMood = SwarixMood.fromString(lower)
-        val (responseTitle, responseSongs) = when {
-            lower.contains("workout") || lower.contains("energy") -> {
-                val ctx = RecommendationContext(currentSong = currentPlayingSong, explicitMood = "Workout", radioMode = RadioMode.MOOD_RADIO)
-                "High Energy Workout Mix" to SmartRecommendationEngine.recommendForContext(catalogSongs, ctx, limit = 6)
-            }
-            lower.contains("drive") || lower.contains("night") -> {
-                val ctx = RecommendationContext(currentSong = currentPlayingSong, explicitMood = "Chill", radioMode = RadioMode.MOOD_RADIO)
-                "Late Night Drive Acoustics" to SmartRecommendationEngine.recommendForContext(catalogSongs, ctx, limit = 6)
-            }
-            lower.contains("arijit") -> {
-                val arijitSeed = catalogSongs.firstOrNull { it.artist.contains("Arijit", ignoreCase = true) }
-                val songs = if (arijitSeed != null) {
-                    listOf(arijitSeed) + SmartRecommendationEngine.getRankedRecommendations(arijitSeed, catalogSongs, limit = 5)
-                } else {
-                    catalogSongs.filter { it.artist.contains("Arijit", ignoreCase = true) }
-                }
-                "Arijit Singh & Soulful Ballads" to songs.distinctBy { it.id }
-            }
-            lower.contains("relax") || lower.contains("chill") -> {
-                val ctx = RecommendationContext(currentSong = currentPlayingSong, explicitMood = "Relaxing", radioMode = RadioMode.MOOD_RADIO)
-                "Calm & Serene Harmony" to SmartRecommendationEngine.recommendForContext(catalogSongs, ctx, limit = 6)
-            }
-            detectedMood != null -> {
-                val ctx = RecommendationContext(currentSong = currentPlayingSong, explicitMood = detectedMood.displayName, radioMode = RadioMode.MOOD_RADIO)
-                "${detectedMood.displayName} Smart Flow" to SmartRecommendationEngine.recommendForContext(catalogSongs, ctx, limit = 6)
-            }
-            else -> {
-                val curated = SmartRecommendationEngine.getPersonalizedRecommendations(
-                    pool = catalogSongs,
-                    userProfile = null,
-                    sessionHistory = listOfNotNull(currentPlayingSong),
-                    limit = 6
-                )
-                "Curated for You" to curated
-            }
-        }
-
-        val aiMsg = ChatMessage(
-            senderIsUser = false,
-            text = "Here is what I curated for you based on \"$prompt\". Enjoy the acoustic flow!",
-            recommendedSongs = responseSongs,
-            suggestedPlaylistTitle = responseTitle
-        )
-
-        messages = messages + userMsg + aiMsg
+        messages = messages + userMsg
         inputText = ""
+
+        val catalogSnapshot = catalogSongs
+        val currentSongSnapshot = currentPlayingSong
+        coroutineScope.launch {
+            val (responseTitle, responseSongs) = withContext(Dispatchers.Default) {
+                val lower = prompt.lowercase()
+                val detectedMood = SwarixMood.fromString(lower)
+                when {
+                    lower.contains("workout") || lower.contains("energy") -> {
+                        val ctx = RecommendationContext(currentSong = currentSongSnapshot, explicitMood = "Workout", radioMode = RadioMode.MOOD_RADIO)
+                        "High Energy Workout Mix" to SmartRecommendationEngine.recommendForContext(catalogSnapshot, ctx, limit = 6)
+                    }
+                    lower.contains("drive") || lower.contains("night") -> {
+                        val ctx = RecommendationContext(currentSong = currentSongSnapshot, explicitMood = "Chill", radioMode = RadioMode.MOOD_RADIO)
+                        "Late Night Drive Acoustics" to SmartRecommendationEngine.recommendForContext(catalogSnapshot, ctx, limit = 6)
+                    }
+                    lower.contains("arijit") -> {
+                        val arijitSeed = catalogSnapshot.firstOrNull { it.artist.contains("Arijit", ignoreCase = true) }
+                        val songs = if (arijitSeed != null) {
+                            listOf(arijitSeed) + SmartRecommendationEngine.getRankedRecommendations(arijitSeed, catalogSnapshot, limit = 5)
+                        } else {
+                            catalogSnapshot.filter { it.artist.contains("Arijit", ignoreCase = true) }
+                        }
+                        "Arijit Singh & Soulful Ballads" to songs.distinctBy { it.id }
+                    }
+                    lower.contains("relax") || lower.contains("chill") -> {
+                        val ctx = RecommendationContext(currentSong = currentSongSnapshot, explicitMood = "Relaxing", radioMode = RadioMode.MOOD_RADIO)
+                        "Calm & Serene Harmony" to SmartRecommendationEngine.recommendForContext(catalogSnapshot, ctx, limit = 6)
+                    }
+                    detectedMood != null -> {
+                        val ctx = RecommendationContext(currentSong = currentSongSnapshot, explicitMood = detectedMood.displayName, radioMode = RadioMode.MOOD_RADIO)
+                        "${detectedMood.displayName} Smart Flow" to SmartRecommendationEngine.recommendForContext(catalogSnapshot, ctx, limit = 6)
+                    }
+                    else -> {
+                        val curated = SmartRecommendationEngine.getPersonalizedRecommendations(
+                            pool = catalogSnapshot,
+                            userProfile = null,
+                            sessionHistory = listOfNotNull(currentSongSnapshot),
+                            limit = 6
+                        )
+                        "Curated for You" to curated
+                    }
+                }
+            }
+
+            val aiMsg = ChatMessage(
+                senderIsUser = false,
+                text = "Here is what I curated for you based on \"$prompt\". Enjoy the acoustic flow!",
+                recommendedSongs = responseSongs,
+                suggestedPlaylistTitle = responseTitle
+            )
+            messages = messages + aiMsg
+        }
     }
 
     Column(

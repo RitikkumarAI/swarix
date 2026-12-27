@@ -86,17 +86,18 @@ data class CachedSongRecord(
  */
 class LocalStorageCacheManager private constructor(private val context: Context) {
 
+    internal val rootFilesDir: File = context.filesDir
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
 
     private val cacheDirectory: File by lazy {
-        File(context.filesDir, "swarix_audio_cache").apply {
+        File(rootFilesDir, "swarix_audio_cache").apply {
             if (!exists()) mkdirs()
         }
     }
 
     private val indexFile: File by lazy {
-        File(context.filesDir, "swarix_cache_index.json")
+        File(rootFilesDir, "swarix_cache_index.json")
     }
 
     // Maximum cache size limit (2 GB)
@@ -121,12 +122,18 @@ class LocalStorageCacheManager private constructor(private val context: Context)
         }
     }
 
+    internal suspend fun verifyCacheIntegrityNow() {
+        loadIndexAndVerifyFiles()
+    }
+
     /**
-     * Loads saved index from disk and verifies that physical files exist.
+     * Loads saved index from disk and verifies that physical files exist and are complete.
+     * Purges truncated/corrupted partial downloads (<350 KB on online tracks) so short clips never replay.
      */
     private suspend fun loadIndexAndVerifyFiles() = mutex.withLock {
         withContext(Dispatchers.IO) {
             val recordsMap = mutableMapOf<String, CachedSongRecord>()
+            var purgedStale = false
             try {
                 if (indexFile.exists()) {
                     val content = indexFile.readText()
@@ -135,8 +142,13 @@ class LocalStorageCacheManager private constructor(private val context: Context)
                         for (i in 0 until jsonArray.length()) {
                             val record = CachedSongRecord.fromJson(jsonArray.getJSONObject(i))
                             val file = File(record.localPath)
-                            if (file.exists() && file.length() > 0) {
-                                recordsMap[record.songId] = record.copy(fileSizeBytes = file.length())
+                            val size = if (file.exists()) file.length() else 0L
+                            val isTruncatedOnline = !record.songId.startsWith("local_") && size < MIN_VALID_AUDIO_CACHE_BYTES
+                            if (file.exists() && size > 0L && !isTruncatedOnline) {
+                                recordsMap[record.songId] = record.copy(fileSizeBytes = size)
+                            } else if (isTruncatedOnline && file.exists()) {
+                                file.delete()
+                                purgedStale = true
                             }
                         }
                     }
@@ -145,18 +157,24 @@ class LocalStorageCacheManager private constructor(private val context: Context)
                 Log.e(TAG, "Error reading cache index: ${e.message}")
             }
 
-            // Also check directory for any untracked .mp3 files
+            // Also check directory for any untracked valid audio files and remove orphaned .tmp/truncated files
             try {
                 cacheDirectory.listFiles()?.forEach { file ->
                     val songId = file.nameWithoutExtension
-                    if (file.isFile && !file.name.endsWith(".tmp") && file.length() > 0 && !recordsMap.containsKey(songId)) {
-                        recordsMap[songId] = CachedSongRecord(
-                            songId = songId,
-                            localPath = file.absolutePath,
-                            fileSizeBytes = file.length(),
-                            cachedAt = file.lastModified(),
-                            lastAccessedAt = file.lastModified()
-                        )
+                    if (file.isFile) {
+                        val isTruncatedOnline = !songId.startsWith("local_") && file.length() < MIN_VALID_AUDIO_CACHE_BYTES
+                        if (file.name.endsWith(".tmp") || isTruncatedOnline) {
+                            file.delete()
+                            purgedStale = true
+                        } else if (file.length() > 0L && !recordsMap.containsKey(songId)) {
+                            recordsMap[songId] = CachedSongRecord(
+                                songId = songId,
+                                localPath = file.absolutePath,
+                                fileSizeBytes = file.length(),
+                                cachedAt = file.lastModified(),
+                                lastAccessedAt = file.lastModified()
+                            )
+                        }
                     }
                 }
             } catch (e: Exception) {
@@ -164,7 +182,9 @@ class LocalStorageCacheManager private constructor(private val context: Context)
             }
 
             updateState(recordsMap)
-            saveIndexLocked(recordsMap)
+            if (purgedStale || indexFile.exists()) {
+                saveIndexLocked(recordsMap)
+            }
         }
     }
 
@@ -173,7 +193,8 @@ class LocalStorageCacheManager private constructor(private val context: Context)
      */
     fun isSongCached(songId: String): Boolean {
         val record = _cachedRecords.value[songId] ?: return false
-        return record.localPath.isNotBlank() && record.fileSizeBytes > 0L
+        val minRequired = if (songId.startsWith("local_")) 1L else MIN_VALID_AUDIO_CACHE_BYTES
+        return record.localPath.isNotBlank() && record.fileSizeBytes >= minRequired
     }
 
     /**
@@ -182,7 +203,8 @@ class LocalStorageCacheManager private constructor(private val context: Context)
      */
     fun getCachedFileUri(songId: String): Uri? {
         val record = _cachedRecords.value[songId] ?: return null
-        return if (record.localPath.isNotBlank() && record.fileSizeBytes > 0L) {
+        val minRequired = if (songId.startsWith("local_")) 1L else MIN_VALID_AUDIO_CACHE_BYTES
+        return if (record.localPath.isNotBlank() && record.fileSizeBytes >= minRequired) {
             Uri.fromFile(File(record.localPath))
         } else {
             null
@@ -201,12 +223,17 @@ class LocalStorageCacheManager private constructor(private val context: Context)
      * Triggered automatically whenever a song starts playing.
      */
     fun cacheRecentlyPlayedSong(song: Song) {
+        if (song.isLocal || song.contentUri.contains("audio-ssl.itunes.apple.com") || song.contentUri.contains("preview.saavncdn.com")) {
+            return
+        }
         scope.launch {
             if (isSongCached(song.id)) {
                 // Update last accessed time for LRU
                 touchSong(song.id)
                 return@launch
             }
+            // Wait briefly so ExoPlayer gets uncontested bandwidth to buffer playback first
+            kotlinx.coroutines.delay(8_000L)
             downloadAndCacheSong(song, isPinned = false)
         }
     }
@@ -329,11 +356,27 @@ class LocalStorageCacheManager private constructor(private val context: Context)
                         )
                     }
                     try {
+                        val contentType = connection.contentType?.lowercase().orEmpty()
+                        if (contentType.contains("text/html") || contentType.contains("application/json")) {
+                            Log.w(TAG, "Skipping non-audio response ($contentType) for ${song.title}")
+                            tempFile.delete()
+                            return@withContext
+                        }
                         if (connection.responseCode in 200..299) {
+                            val expectedBytes = connection.contentLengthLong
                             connection.inputStream.use { input ->
                                 FileOutputStream(tempFile).use { output ->
                                     input.copyTo(output, bufferSize = 32768)
                                 }
+                            }
+                            val actualBytes = tempFile.length()
+                            val minRequired = if (!song.isLocal && (song.durationMs == 0L || song.durationMs >= 45_000L)) {
+                                MIN_VALID_AUDIO_CACHE_BYTES
+                            } else 1L
+                            if ((expectedBytes > 0L && actualBytes < expectedBytes) || actualBytes < minRequired) {
+                                Log.w(TAG, "Discarding incomplete/preview cache for ${song.title}: $actualBytes / $expectedBytes bytes")
+                                tempFile.delete()
+                                return@withContext
                             }
                         } else {
                             Log.w(TAG, "Download failed for ${song.title} with HTTP ${connection.responseCode}")
@@ -438,14 +481,24 @@ class LocalStorageCacheManager private constructor(private val context: Context)
 
     companion object {
         private const val TAG = "LocalStorageCacheMgr"
+        private const val MIN_VALID_AUDIO_CACHE_BYTES = 350_000L
 
         @Volatile
         private var INSTANCE: LocalStorageCacheManager? = null
 
         fun getInstance(context: Context): LocalStorageCacheManager {
-            return INSTANCE ?: synchronized(this) {
-                INSTANCE ?: LocalStorageCacheManager(context.applicationContext).also {
-                    INSTANCE = it
+            val appCtx = context.applicationContext ?: context
+            val targetDir = appCtx.filesDir
+            val current = INSTANCE
+            if (current != null && current.rootFilesDir == targetDir) {
+                return current
+            }
+            return synchronized(this) {
+                val synced = INSTANCE
+                if (synced != null && synced.rootFilesDir == targetDir) {
+                    synced
+                } else {
+                    LocalStorageCacheManager(appCtx).also { INSTANCE = it }
                 }
             }
         }

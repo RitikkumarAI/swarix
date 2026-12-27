@@ -472,6 +472,7 @@ class MusicRepository(
     suspend fun initializeCatalogIfEmpty() {
         withContext(Dispatchers.IO) {
             val existing = musicDao.getAllSongs().first()
+            musicDao.deletePreviewAndInvalidStreams()
             val hasDummySongs = existing.any { it.contentUri.contains("codeskulptor") || it.id.startsWith("swarix_") }
             if (hasDummySongs) {
                 musicDao.deleteDummySongs()
@@ -580,7 +581,14 @@ class MusicRepository(
                     remote
                 }
             }
-            musicDao.insertSongs(mergedEntities)
+            val changedEntities = mergedEntities.filter { merged ->
+                val old = existingById[merged.id]
+                old == null || old.contentUri != merged.contentUri || old.artworkUri != merged.artworkUri ||
+                    old.language != merged.language || old.durationMs != merged.durationMs
+            }
+            if (changedEntities.isNotEmpty()) {
+                musicDao.insertSongs(changedEntities)
+            }
             mergedEntities.map { it.toDomain() }
         } catch (e: Exception) {
             Log.w("MusicRepository", "Failed refreshing live charts catalog: ${e.message}")

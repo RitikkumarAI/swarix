@@ -61,7 +61,7 @@ class ProactiveSyncWorker(
             val database = SwarixDatabase.getDatabase(applicationContext)
             val musicDao = database.musicDao()
             val aiCache = AiMetadataCacheDataStore(applicationContext)
-            val model = Firebase.ai.generativeModel("gemini-3.8-flash")
+            val model = Firebase.ai.generativeModel("gemini-2.0-flash")
 
             val allSongs = musicDao.getAllSongsOnce()
             var syncedCount = 0

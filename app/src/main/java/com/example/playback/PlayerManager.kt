@@ -13,6 +13,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import coil.ImageLoader
 import coil.request.ImageRequest
@@ -427,17 +428,58 @@ class PlayerManager private constructor(private val context: Context) {
                     return
                 }
 
+                val savedPos = exoPlayer.currentPosition.coerceAtLeast(0L)
+                var cause: Throwable? = error
+                var isHttpStatusFailure = false
+                while (cause != null) {
+                    if (cause is HttpDataSource.InvalidResponseCodeException) {
+                        isHttpStatusFailure = true
+                        break
+                    }
+                    cause = cause.cause
+                }
+
                 val cur = _currentSong.value
                 if (cur != null) {
+                    // Reject preview clips immediately instead of stepping/looping them
                     val uri = cur.contentUri
+                    if (!cur.isLocal && !isHttpStatusFailure && playbackRetryCount < 1 &&
+                        !uri.contains("audio-ssl.itunes.apple.com") && !uri.contains("preview.saavncdn.com")
+                    ) {
+                        playbackRetryCount++
+                        Log.w("PlayerManager", "Transient stream drop at ${savedPos}ms, retrying same URL first...")
+                        errorRetryJob?.cancel()
+                        errorRetryJob = scope.launch {
+                            delay(450L)
+                            try {
+                                if (_currentSong.value?.id == cur.id && isAutoResumeAllowedOnError()) {
+                                    exoPlayer.prepare()
+                                    if (savedPos > 0L) {
+                                        val idx = exoPlayer.currentMediaItemIndex.coerceAtLeast(0)
+                                        exoPlayer.seekTo(idx, savedPos)
+                                    }
+                                    exoPlayer.play()
+                                }
+                            } catch (e: Exception) {
+                                Log.e("PlayerManager", "Same-stream position retry failed: ${e.message}")
+                            }
+                        }
+                        return
+                    }
+
                     if (uri.contains("_96.mp4") || uri.contains("_160.mp4") || uri.contains("_320.mp4")) {
                         val currentEffectiveSuffix = activeFallbackSuffixOverride ?: qualityTargetSuffix()
                         val nextSuffix = nextFallbackQualitySuffix(currentEffectiveSuffix)
                         if (nextSuffix != null) {
                             activeFallbackSuffixOverride = nextSuffix
-                            Log.w("PlayerManager", "$currentEffectiveSuffix CDN stream failed, stepping down to $nextSuffix")
+                            playbackRetryCount = 0
+                            Log.w("PlayerManager", "$currentEffectiveSuffix CDN stream failed at ${savedPos}ms, stepping down to $nextSuffix")
                             replaceCurrentMediaItemPreservingQueue(toMediaItem(cur, nextSuffix))
                             exoPlayer.prepare()
+                            if (savedPos > 0L) {
+                                val idx = exoPlayer.currentMediaItemIndex.coerceAtLeast(0)
+                                exoPlayer.seekTo(idx, savedPos)
+                            }
                             exoPlayer.play()
                             return
                         }
@@ -455,23 +497,27 @@ class PlayerManager private constructor(private val context: Context) {
                                 cur
                             }
                             if (_currentSong.value?.id == cur.id && isAutoResumeAllowedOnError()) {
-                                if (resolved.contentUri.isNotBlank() && resolved.contentUri != cur.contentUri) {
+                                if (resolved.contentUri.isNotBlank() && resolved.isAvailable && resolved.contentUri != cur.contentUri) {
                                     _currentSong.value = resolved
                                     _queue.value = _queue.value.map { if (it.id == resolved.id) resolved else it }
                                     activeFallbackSuffixOverride = null
                                     playbackRetryCount = 0
                                     replaceCurrentMediaItemPreservingQueue(toMediaItem(resolved))
                                     exoPlayer.prepare()
+                                    if (savedPos > 0L && (resolved.durationMs <= 0L || resolved.durationMs > savedPos + 3_000L)) {
+                                        val idx = exoPlayer.currentMediaItemIndex.coerceAtLeast(0)
+                                        exoPlayer.seekTo(idx, savedPos)
+                                    }
                                     exoPlayer.play()
                                 } else {
-                                    handleExhaustedTrackError(error, cur)
+                                    handleExhaustedTrackError(error, cur, savedPos)
                                 }
                             }
                         }
                         return
                     }
                 }
-                handleExhaustedTrackError(error, cur)
+                handleExhaustedTrackError(error, cur, savedPos)
             }
         })
     }
@@ -485,16 +531,20 @@ class PlayerManager private constructor(private val context: Context) {
         }
     }
 
-    private fun handleExhaustedTrackError(error: PlaybackException, cur: Song?) {
-        if (playbackRetryCount < 1) {
+    private fun handleExhaustedTrackError(error: PlaybackException, cur: Song?, savedPos: Long = 0L) {
+        if (playbackRetryCount < 1 && cur != null && cur.contentUri.isNotBlank()) {
             playbackRetryCount++
             Log.w("PlayerManager", "Transient playback error, retrying attempt $playbackRetryCount / 1...")
             errorRetryJob?.cancel()
             errorRetryJob = scope.launch {
                 delay(800L)
                 try {
-                    if (_currentSong.value?.id == cur?.id && isAutoResumeAllowedOnError()) {
+                    if (_currentSong.value?.id == cur.id && isAutoResumeAllowedOnError()) {
                         exoPlayer.prepare()
+                        if (savedPos > 0L) {
+                            val idx = exoPlayer.currentMediaItemIndex.coerceAtLeast(0)
+                            exoPlayer.seekTo(idx, savedPos)
+                        }
                         exoPlayer.play()
                     }
                 } catch (e: Exception) {
@@ -539,10 +589,17 @@ class PlayerManager private constructor(private val context: Context) {
 
         // Prioritize local cached file for offline 0ms latency playback if present
         val cacheManager = LocalStorageCacheManager.getInstance(context)
-        val playbackUri = cacheManager.getCachedFileUri(song.id) ?: Uri.parse(selectedQualityUri)
-        
-        // Final fallback to a reliable stream if original contentUri is invalid
-        val finalUri = if (playbackUri.toString().isNotEmpty()) playbackUri else Uri.parse("https://commondatastorage.googleapis.com/codeskulptor-demos/DDR_assets/Kangaroo_MusiQue_-_The_Neverending_Story.mp3")
+        val cachedUri = cacheManager.getCachedFileUri(song.id)
+        val remoteOrLocalUri = if (selectedQualityUri.contains("audio-ssl.itunes.apple.com") ||
+            selectedQualityUri.contains("preview.saavncdn.com")
+        ) {
+            Uri.EMPTY
+        } else if (selectedQualityUri.isNotBlank()) {
+            Uri.parse(selectedQualityUri)
+        } else {
+            Uri.EMPTY
+        }
+        val finalUri = cachedUri ?: remoteOrLocalUri
 
         return MediaItem.Builder()
             .setMediaId(song.id)
@@ -668,13 +725,8 @@ class PlayerManager private constructor(private val context: Context) {
 
         try {
             exoPlayer.playWhenReady = false
-            if (_gaplessPlayback.value) {
-                val mediaItems = effectiveQueue.map { toMediaItem(it) }
-                exoPlayer.setMediaItems(mediaItems, targetIndex, 0L)
-            } else {
-                exoPlayer.setMediaItem(toMediaItem(song))
-            }
-            // Prepare immediately only for local/cached assets so stale remote URLs don't fire startup errors when paused offline
+            // Passively load only the current song into ExoPlayer at cold start to keep Main Thread startup instantaneous
+            exoPlayer.setMediaItem(toMediaItem(song))
             val isLocalOrCached = song.isLocal || LocalStorageCacheManager.getInstance(context).getCachedFileUri(song.id) != null
             if (isLocalOrCached) {
                 exoPlayer.prepare()
@@ -914,8 +966,9 @@ class PlayerManager private constructor(private val context: Context) {
             try {
                 // Keep currently playing item uninterrupted; replace trailing items in ExoPlayer
                 val currentCount = exoPlayer.mediaItemCount
-                if (curIdx + 1 < currentCount) {
-                    exoPlayer.removeMediaItems(curIdx + 1, currentCount)
+                val playerIdx = exoPlayer.currentMediaItemIndex.takeIf { it in 0 until currentCount } ?: curIdx
+                if (playerIdx + 1 < currentCount) {
+                    exoPlayer.removeMediaItems(playerIdx + 1, currentCount)
                 }
                 val newTailItems = (upcomingManual + freshAuto).map { toMediaItem(it) }
                 if (newTailItems.isNotEmpty()) {
@@ -1261,7 +1314,7 @@ class PlayerManager private constructor(private val context: Context) {
                 if (actualDuration > 0L) {
                     _durationMs.value = actualDuration
                 }
-                if (_crossfadeEnabled.value && _crossfadeSeconds.value > 0 && actualDuration > 25_000L) {
+                if (_crossfadeEnabled.value && _crossfadeSeconds.value > 0 && actualDuration > 45_000L) {
                     val remainingMs = actualDuration - currentPos
                     val crossfadeThreshold = (_crossfadeSeconds.value * 1000L).coerceAtMost(actualDuration / 4)
                     if (remainingMs in 500L..crossfadeThreshold && !isFadingOut) {

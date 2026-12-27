@@ -27,7 +27,7 @@ class MoodRadioViewModel(application: Application) : AndroidViewModel(applicatio
     private val database = com.example.data.local.SwarixDatabase.getDatabase(application)
 
     private val model by lazy {
-        Firebase.ai.generativeModel("gemini-3.8-flash")
+        Firebase.ai.generativeModel("gemini-2.0-flash")
     }
 
     sealed interface UiState {
