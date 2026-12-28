@@ -38,6 +38,15 @@ data class RemoteArtistPlaylist(
     val tracks: List<SongEntity>
 )
 
+data class LrclibMatch(
+    val trackName: String,
+    val artistName: String,
+    val albumName: String,
+    val durationMs: Long,
+    val lyricsText: String,
+    val matchedSnippet: String
+)
+
 data class ArtistCompleteCatalog(
     val artistName: String,
     val artworkUri: String,
@@ -1361,9 +1370,13 @@ object JioSaavnService {
             val appleIndiaDeferred = async { fetchAppleMusicChartTracks(country = "in", limit = 15) }
             val appleGlobalDeferred = async { fetchAppleMusicChartTracks(country = "us", limit = 15) }
             val audiusTrendingDeferred = async { fetchAudiusTrending(limit = 8) }
+            val bollywoodHitsDeferred = async { searchSongs("top bollywood hits", 18) }
+            val haryanviHitsDeferred = async { searchSongs("latest haryanvi hits", 18) }
 
             addUniqueChartSongs(saavnChartsDeferred.await())
             addUniqueChartSongs(launchTrendingDeferred.await())
+            addUniqueChartSongs(bollywoodHitsDeferred.await())
+            addUniqueChartSongs(haryanviHitsDeferred.await())
 
             val appleSeeds = (appleGlobalDeferred.await() + appleIndiaDeferred.await())
                 .distinctBy { it.title.lowercase().replace(Regex("[^\\p{L}\\p{N}]"), "") }
@@ -1471,7 +1484,13 @@ object JioSaavnService {
                 val saavnIndia = searchSongs("top hindi punjabi hits", limit)
                 (resolvedIn + saavnIndia).distinctBy { it.id }.take(limit)
             }
-            lower.contains("punjabi") || lower.contains("haryanvi") -> {
+            lower.contains("haryanvi") -> {
+                searchSongs("latest haryanvi hits masoom sharma dhanda nyoliwala", limit)
+            }
+            lower.contains("bollywood") || lower.contains("hindi") -> {
+                searchSongs("top bollywood hindi hits arijit singh shreya ghoshal", limit)
+            }
+            lower.contains("punjabi") -> {
                 searchSongs("trending punjabi haryanvi songs", limit)
             }
             lower.contains("90s") -> searchSongs("90s bollywood classic hits", limit)
@@ -1554,6 +1573,139 @@ object JioSaavnService {
         } catch (e: Exception) {
             Log.w(TAG, "Deezer artist portrait lookup failed for '$artistName': ${e.message}")
             ""
+        }
+    }
+
+    /**
+     * Parses LRCLIB JSON response array (`https://lrclib.net/api/search?q=...`) cleanly into
+     * structured lyric matches with snippet extraction.
+     */
+    fun parseLrclibResults(jsonBody: String, query: String): List<LrclibMatch> {
+        val raw = jsonBody.trim()
+        if (raw.isBlank() || !raw.startsWith("[")) return emptyList()
+        val results = mutableListOf<LrclibMatch>()
+        val seenKeys = mutableSetOf<String>()
+        val queryTokens = query.lowercase()
+            .replace(Regex("[^\\p{L}\\p{N}\\s]"), " ")
+            .split(Regex("\\s+"))
+            .filter { it.length >= 2 }
+
+        try {
+            val arr = JSONArray(raw)
+            for (i in 0 until minOf(arr.length(), 15)) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val track = obj.optString("trackName", "").trim()
+                val artist = obj.optString("artistName", "").trim()
+                val album = obj.optString("albumName", "").trim()
+                val durSec = obj.optDouble("duration", 210.0)
+                val synced = obj.optString("syncedLyrics", "").trim()
+                val plain = obj.optString("plainLyrics", "").trim()
+                val rawLyrics = synced.ifBlank { plain }
+                if (track.isBlank() || artist.isBlank() || rawLyrics.isBlank()) continue
+
+                val key = "${track.lowercase().replace(Regex("[^\\p{L}\\p{N}]"), "")}|${artist.lowercase().split(",", "&").firstOrNull()?.trim().orEmpty()}"
+                if (!seenKeys.add(key)) continue
+
+                val snippet = rawLyrics
+                    .split('\n')
+                    .map { it.replace(Regex("\\[\\d{1,2}:\\d{2}(?:\\.\\d{1,3})?]"), "").trim() }
+                    .firstOrNull { line ->
+                        line.isNotBlank() && queryTokens.count { tok -> line.lowercase().contains(tok) } >= minOf(2, queryTokens.size).coerceAtLeast(1)
+                    }
+                    ?: rawLyrics.replace(Regex("\\[\\d{1,2}:\\d{2}(?:\\.\\d{1,3})?]"), "").lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty()
+
+                val cleanPlainLyrics = rawLyrics
+                    .replace(Regex("\\[\\d{1,2}:\\d{2}(?:\\.\\d{1,3})?]"), "")
+                    .lines()
+                    .map { it.trim() }
+                    .filter { it.isNotBlank() }
+                    .joinToString("\n")
+
+                results.add(
+                    LrclibMatch(
+                        trackName = track,
+                        artistName = artist,
+                        albumName = album.ifBlank { track },
+                        durationMs = if (durSec >= 60.0) (durSec * 1000L).toLong() else 210_000L,
+                        lyricsText = cleanPlainLyrics,
+                        matchedSnippet = snippet.take(120)
+                    )
+                )
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "LRCLIB JSON parse failed: ${e.message}")
+        }
+
+        // Prioritize candidates whose lyrics literally contain query tokens
+        return results.sortedByDescending { item ->
+            val lower = item.lyricsText.lowercase()
+            queryTokens.count { lower.contains(it) }
+        }
+    }
+
+    /**
+     * Searches real synchronized/plain song lyrics worldwide (Bollywood, Haryanvi, Punjabi, Pop) via LRCLIB,
+     * then resolves each matching track into a full 320kbps playable JioSaavn/Audius SongEntity.
+     */
+    suspend fun searchByLyricsOnline(query: String, maxSongs: Int = 6): List<SongEntity> = withContext(Dispatchers.IO) {
+        val clean = query.trim()
+        if (clean.length < 4) return@withContext emptyList()
+        val encoded = URLEncoder.encode(clean, "UTF-8")
+        val url = "https://lrclib.net/api/search?q=$encoded"
+        val req = Request.Builder()
+            .url(url)
+            .addHeader("Accept", "application/json")
+            .addHeader("User-Agent", "SwarixMusic/3.12 (Android)")
+            .build()
+
+        val lrcMatches = try {
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) emptyList() else parseLrclibResults(resp.body?.string().orEmpty(), clean)
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "LRCLIB lyrics query failed for '$clean': ${e.message}")
+            emptyList()
+        }
+
+        if (lrcMatches.isEmpty()) return@withContext emptyList()
+
+        coroutineScope {
+            lrcMatches.take(maxSongs.coerceIn(1, 8)).mapIndexed { idx, lrc ->
+                async {
+                    val seedEntity = SongEntity(
+                        id = "lrc_${lrc.trackName.hashCode()}_${lrc.artistName.hashCode()}_$idx",
+                        title = lrc.trackName,
+                        artist = lrc.artistName,
+                        album = lrc.albumName,
+                        durationMs = lrc.durationMs,
+                        contentUri = "",
+                        artworkUri = "",
+                        genre = "Lyrics Match",
+                        mood = "Chill",
+                        lyrics = lrc.lyricsText,
+                        isFavorite = false,
+                        playCount = 0,
+                        dateAdded = System.currentTimeMillis(),
+                        isLocal = false,
+                        language = "Hindi",
+                        subgenre = "Lyrics Search",
+                        releaseYear = null,
+                        isAvailable = true
+                    )
+                    val resolved = resolveSingleItunesTrackToJioSaavn(seedEntity)
+                    if (resolved.contentUri.isNotBlank() && resolved.isAvailable) {
+                        resolved.copy(
+                            lyrics = if (lrc.matchedSnippet.isNotBlank()) {
+                                "${lrc.matchedSnippet}\n${lrc.lyricsText}"
+                            } else {
+                                lrc.lyricsText
+                            }
+                        )
+                    } else {
+                        null
+                    }
+                }
+            }.awaitAll().filterNotNull().distinctBy { it.id }
         }
     }
 }

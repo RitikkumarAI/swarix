@@ -131,7 +131,7 @@ object SmartPlaylistGenerator {
         val mixes = mutableListOf<DailyMix>()
         val usedAcrossMixes = mutableSetOf<String>()
 
-        sortedMoods.take(6).forEachIndexed { index, targetMood ->
+        sortedMoods.take(5).forEachIndexed { index, targetMood ->
             val mixNumber = index + 1
             val (gradStart, gradEnd) = MIX_GRADIENTS[index % MIX_GRADIENTS.size]
 
@@ -218,6 +218,45 @@ object SmartPlaylistGenerator {
                     gradientEnd = gradEnd,
                     songs = curatedTracks,
                     reason = reason
+                )
+            )
+        }
+
+        // Mix 6: Spotify Discover Weekly • Two-Tower Fresh Sonic Gems
+        val discoveryCandidates = eligiblePool
+            .filter { !skippedIds.contains(it.id) && !usedAcrossMixes.contains(it.id) }
+            .ifEmpty { eligiblePool.filter { !skippedIds.contains(it.id) } }
+        val discoveryPool = discoveryCandidates
+            .sortedWith(
+                compareBy<Song> { it.playCount }
+                    .thenByDescending { cand ->
+                        val anchor = recentlyPlayed.firstOrNull() ?: favoriteSongs.firstOrNull()
+                        if (anchor != null) {
+                            val aVec = com.example.core.recommendation.SpotifyTwoTowerModel.encodeItemEmbedding(anchor)
+                            val cVec = com.example.core.recommendation.SpotifyTwoTowerModel.encodeItemEmbedding(cand)
+                            com.example.core.recommendation.SpotifyTwoTowerModel.cosineDot(aVec, cVec)
+                        } else {
+                            0.5
+                        }
+                    }
+            )
+            .take(8)
+        if (discoveryPool.isNotEmpty()) {
+            val (gradStart, gradEnd) = MIX_GRADIENTS[5 % MIX_GRADIENTS.size]
+            val discoverArtists = discoveryPool.map { it.artist }.distinct().take(3).joinToString(", ")
+            mixes.add(
+                DailyMix(
+                    id = "daily_mix_discover_weekly",
+                    mixNumber = 6,
+                    title = "Discover Weekly",
+                    subtitle = discoverArtists.ifEmpty { "Fresh Picks" },
+                    moodTag = "Discovery",
+                    primaryGenre = discoveryPool.firstOrNull()?.genre ?: "Bollywood",
+                    coverUri = discoveryPool.firstOrNull { it.artworkUri.isNotBlank() }?.artworkUri ?: MOOD_COVERS["Indie"] ?: "",
+                    gradientStart = gradStart,
+                    gradientEnd = gradEnd,
+                    songs = discoveryPool,
+                    reason = "Two-Tower sonic gems & new releases tailored to your taste"
                 )
             )
         }

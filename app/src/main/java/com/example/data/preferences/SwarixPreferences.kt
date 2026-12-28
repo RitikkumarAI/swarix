@@ -17,6 +17,11 @@ private val Context.dataStore by preferencesDataStore(name = "swarix_prefs")
 class SwarixPreferences(private val context: Context) {
 
     companion object {
+        const val DEFAULT_CROSSFADE_ENABLED = false
+        const val DEFAULT_CROSSFADE_SECONDS = 5
+        const val DEFAULT_APPLE_AUTOMIX_ENABLED = true
+        const val DEFAULT_APPLE_AUTOMIX_SECONDS = 10
+
         val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
         val KEY_AUDIO_QUALITY = stringPreferencesKey("audio_quality")
         val KEY_CROSSFADE = booleanPreferencesKey("crossfade_enabled")
@@ -43,6 +48,8 @@ class SwarixPreferences(private val context: Context) {
         val KEY_PERSONALIZATION_ENABLED = booleanPreferencesKey("personalization_enabled")
         val KEY_EXPLORATION_RATE_PCT = intPreferencesKey("exploration_rate_pct")
         val KEY_PREFERRED_LANGUAGES = stringSetPreferencesKey("preferred_languages")
+        val KEY_APPLE_AUTOMIX = booleanPreferencesKey("apple_automix_enabled")
+        val KEY_APPLE_AUTOMIX_SECONDS = intPreferencesKey("apple_automix_seconds")
         val KEY_BAND_LEVELS_CSV = stringPreferencesKey("eq_band_levels_csv")
         val KEY_AUTO_GENRE_EQ = booleanPreferencesKey("eq_auto_genre_enabled")
         val KEY_SOUNDSTAGE_MODE = stringPreferencesKey("soundstage_mode")
@@ -96,7 +103,7 @@ class SwarixPreferences(private val context: Context) {
     }
 
     val crossfadeEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
-        prefs[KEY_CROSSFADE] ?: false
+        prefs[KEY_CROSSFADE] ?: DEFAULT_CROSSFADE_ENABLED
     }
 
     suspend fun setCrossfadeEnabled(enabled: Boolean) {
@@ -106,12 +113,32 @@ class SwarixPreferences(private val context: Context) {
     }
 
     val crossfadeSeconds: Flow<Int> = context.dataStore.data.map { prefs ->
-        prefs[KEY_CROSSFADE_SECONDS] ?: 5
+        prefs[KEY_CROSSFADE_SECONDS] ?: DEFAULT_CROSSFADE_SECONDS
     }
 
     suspend fun setCrossfadeSeconds(seconds: Int) {
         context.dataStore.edit { prefs ->
             prefs[KEY_CROSSFADE_SECONDS] = seconds
+        }
+    }
+
+    val appleAutomixEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[KEY_APPLE_AUTOMIX] ?: DEFAULT_APPLE_AUTOMIX_ENABLED
+    }
+
+    suspend fun setAppleAutomixEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_APPLE_AUTOMIX] = enabled
+        }
+    }
+
+    val appleAutomixSeconds: Flow<Int> = context.dataStore.data.map { prefs ->
+        (prefs[KEY_APPLE_AUTOMIX_SECONDS] ?: DEFAULT_APPLE_AUTOMIX_SECONDS).coerceIn(4, 15)
+    }
+
+    suspend fun setAppleAutomixSeconds(seconds: Int) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_APPLE_AUTOMIX_SECONDS] = seconds.coerceIn(4, 15)
         }
     }
 

@@ -546,6 +546,8 @@ fun SwarixApp(mainViewModel: MainViewModel) {
                     val equalizerState by mainViewModel.equalizerState.collectAsStateWithLifecycle()
                     val crossfadeEnabled by mainViewModel.crossfadeEnabled.collectAsStateWithLifecycle()
                     val crossfadeSeconds by mainViewModel.crossfadeSeconds.collectAsStateWithLifecycle()
+                    val appleAutomixEnabled by mainViewModel.appleAutomixEnabled.collectAsStateWithLifecycle()
+                    val appleAutomixSeconds by mainViewModel.appleAutomixSeconds.collectAsStateWithLifecycle()
                     val sleepTimerMinutesRemaining by mainViewModel.sleepTimerMinutesRemaining.collectAsStateWithLifecycle()
                     val sleepTimerSecondsRemaining by mainViewModel.sleepTimerSecondsRemaining.collectAsStateWithLifecycle()
                     val isSleepTimerFading by mainViewModel.isSleepTimerFading.collectAsStateWithLifecycle()
@@ -571,6 +573,10 @@ fun SwarixApp(mainViewModel: MainViewModel) {
                         onUpdateProfile = { name, avatar -> mainViewModel.updateUserProfile(name, avatar) },
                         crossfadeEnabled = crossfadeEnabled,
                         crossfadeSeconds = crossfadeSeconds,
+                        appleAutomixEnabled = appleAutomixEnabled,
+                        appleAutomixSeconds = appleAutomixSeconds,
+                        onToggleAppleAutomix = { mainViewModel.setAppleAutomixEnabled(it) },
+                        onAppleAutomixSecondsChange = { mainViewModel.setAppleAutomixSeconds(it) },
                         sleepTimerMinutesRemaining = sleepTimerMinutesRemaining,
                         sleepTimerSecondsRemaining = sleepTimerSecondsRemaining,
                         isSleepTimerFading = isSleepTimerFading,
@@ -1024,6 +1030,8 @@ fun SwarixApp(mainViewModel: MainViewModel) {
             ) {
                 val crossfadeEnabled by mainViewModel.crossfadeEnabled.collectAsStateWithLifecycle()
                 val crossfadeSeconds by mainViewModel.crossfadeSeconds.collectAsStateWithLifecycle()
+                val appleAutomixEnabled by mainViewModel.appleAutomixEnabled.collectAsStateWithLifecycle()
+                val appleAutomixSeconds by mainViewModel.appleAutomixSeconds.collectAsStateWithLifecycle()
                 val gaplessPlayback by mainViewModel.gaplessPlayback.collectAsStateWithLifecycle()
                 CrossfadeSettingsScreen(
                     crossfadeEnabled = crossfadeEnabled,
@@ -1033,7 +1041,11 @@ fun SwarixApp(mainViewModel: MainViewModel) {
                     onCrossfadeSecondsChange = { mainViewModel.setCrossfadeSeconds(it) },
                     onGaplessToggle = { mainViewModel.setGaplessPlayback(it) },
                     onPreviewCrossfade = { mainViewModel.previewCrossfade(it) },
-                    onBackClick = { mainViewModel.closeSubScreen() }
+                    onBackClick = { mainViewModel.closeSubScreen() },
+                    appleAutomixEnabled = appleAutomixEnabled,
+                    appleAutomixSeconds = appleAutomixSeconds,
+                    onAppleAutomixToggle = { mainViewModel.setAppleAutomixEnabled(it) },
+                    onAppleAutomixSecondsChange = { mainViewModel.setAppleAutomixSeconds(it) }
                 )
             }
             

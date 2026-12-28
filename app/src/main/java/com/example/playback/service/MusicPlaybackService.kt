@@ -41,6 +41,8 @@ class MusicPlaybackService : MediaSessionService() {
     }
 
     private var mediaSession: MediaSession? = null
+    private var servicePlayerListener: Player.Listener? = null
+    private var observedPlayer: Player? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
     @Volatile private var isForegroundStarted: Boolean = false
@@ -128,32 +130,33 @@ class MusicPlaybackService : MediaSessionService() {
                 }
             }
 
-            val sessionPlayer = object : androidx.media3.common.ForwardingPlayer(playerManager.exoPlayer) {
-                override fun play() {
-                    playerManager.resumePlayback()
-                }
-
-                override fun pause() {
-                    playerManager.pausePlayback()
-                }
-
-                override fun setPlayWhenReady(playWhenReady: Boolean) {
-                    if (playWhenReady) {
+            fun buildSessionPlayer(target: androidx.media3.exoplayer.ExoPlayer): Player {
+                return object : androidx.media3.common.ForwardingPlayer(target) {
+                    override fun play() {
                         playerManager.resumePlayback()
-                    } else {
+                    }
+
+                    override fun pause() {
                         playerManager.pausePlayback()
+                    }
+
+                    override fun setPlayWhenReady(playWhenReady: Boolean) {
+                        if (playWhenReady) {
+                            playerManager.resumePlayback()
+                        } else {
+                            playerManager.pausePlayback()
+                        }
                     }
                 }
             }
 
-            mediaSession = MediaSession.Builder(this, sessionPlayer)
+            mediaSession = MediaSession.Builder(this, buildSessionPlayer(playerManager.exoPlayer))
                 .setSessionActivity(pendingIntent)
                 .setCallback(sessionCallback)
                 .setId("SwarixMediaSession")
                 .build()
 
-            // Acquire locks when player is active and synchronize system media notification
-            playerManager.exoPlayer.addListener(object : Player.Listener {
+            val listener = object : Player.Listener {
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
                     if (isPlaying) {
                         try {
@@ -184,7 +187,24 @@ class MusicPlaybackService : MediaSessionService() {
                 override fun onPlaylistMetadataChanged(mediaMetadata: androidx.media3.common.MediaMetadata) {
                     updateNotification()
                 }
-            })
+            }
+            servicePlayerListener = listener
+            observedPlayer = playerManager.exoPlayer
+            playerManager.exoPlayer.addListener(listener)
+
+            playerManager.onActiveDeckSwapped = { oldPlayer, newPlayer ->
+                try {
+                    servicePlayerListener?.let { l ->
+                        oldPlayer.removeListener(l)
+                        newPlayer.addListener(l)
+                    }
+                    observedPlayer = newPlayer
+                    mediaSession?.player = buildSessionPlayer(newPlayer)
+                    updateNotification()
+                } catch (t: Throwable) {
+                    Log.w(TAG, "Active deck handoff in service failed: ${t.message}")
+                }
+            }
 
             // Immediately satisfy Android's foreground service contract
             promoteToForeground(force = true)
@@ -413,6 +433,13 @@ class MusicPlaybackService : MediaSessionService() {
         mediaSession?.run {
             release()
             mediaSession = null
+        }
+        try {
+            servicePlayerListener?.let { observedPlayer?.removeListener(it) }
+            observedPlayer = null
+            servicePlayerListener = null
+            PlayerManager.getInstance(this).onActiveDeckSwapped = null
+        } catch (_: Throwable) {
         }
         super.onDestroy()
     }

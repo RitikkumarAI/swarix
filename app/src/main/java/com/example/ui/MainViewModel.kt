@@ -260,10 +260,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     val crossfadeEnabled: StateFlow<Boolean> = preferences.crossfadeEnabled
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     val crossfadeSeconds: StateFlow<Int> = preferences.crossfadeSeconds
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 5)
+
+    val appleAutomixEnabled: StateFlow<Boolean> = preferences.appleAutomixEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+
+    val appleAutomixSeconds: StateFlow<Int> = preferences.appleAutomixSeconds
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 10)
+
+    val isAutomixBlending: StateFlow<Boolean> = playerManager.isAutomixBlending
+    val automixIncomingTitle: StateFlow<String?> = playerManager.automixIncomingTitle
 
     val gaplessPlayback: StateFlow<Boolean> = preferences.gaplessPlayback
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
@@ -461,6 +470,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             crossfadeSeconds.collect { seconds ->
                 playerManager.setCrossfade(crossfadeEnabled.value, seconds)
+            }
+        }
+
+        viewModelScope.launch {
+            preferences.appleAutomixEnabled.collect { enabled ->
+                playerManager.setAppleAutomix(enabled, playerManager.appleAutomixSeconds.value)
+            }
+        }
+
+        viewModelScope.launch {
+            preferences.appleAutomixSeconds.collect { seconds ->
+                playerManager.setAppleAutomix(playerManager.appleAutomixEnabled.value, seconds)
             }
         }
 
@@ -1291,6 +1312,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             preferences.setCrossfadeSeconds(seconds)
             playerManager.setCrossfade(crossfadeEnabled.value, seconds)
+        }
+    }
+
+    fun setAppleAutomixEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setAppleAutomixEnabled(enabled)
+            playerManager.setAppleAutomix(enabled, appleAutomixSeconds.value)
+        }
+    }
+
+    fun setAppleAutomixSeconds(seconds: Int) {
+        viewModelScope.launch {
+            val safe = seconds.coerceIn(4, 15)
+            preferences.setAppleAutomixSeconds(safe)
+            playerManager.setAppleAutomix(appleAutomixEnabled.value, safe)
         }
     }
 

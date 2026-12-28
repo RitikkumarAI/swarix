@@ -3,7 +3,7 @@ import os
 
 def main():
     os.makedirs("dist", exist_ok=True)
-    notes = """## 🎵 SOREX / Swarix Music Player v3.11 (Uncut Full Songs, Zero Call/Alarm Auto-Resume & Spotify Two-Tower + BaRT AI)
+    notes = """## 🎵 SOREX / Swarix Music Player v3.12 (Apple Music Dual-Deck AutoMix, Elastic + Vector + Lyrics Search & Complete Haryanvi/Bollywood Catalog)
 
 Developed & Maintained by **[Ritik Kumar](https://ritikkumarai.vercel.app/)**
 
@@ -13,29 +13,30 @@ Developed & Maintained by **[Ritik Kumar](https://ritikkumarai.vercel.app/)**
 
 | Platform | Download Link | File Type | Description |
 | :--- | :--- | :--- | :--- |
-| 📱 **Android** | [**swarix.apk**](https://github.com/RitikkumarAI/swarix/releases/download/v3.11/swarix.apk) | `.apk` | Official installable production APK |
-| 💻 **Mac (macOS)** | [**swarix.dmg**](https://github.com/RitikkumarAI/swarix/releases/download/v3.11/swarix.dmg) | `.dmg` | Native Apple macOS Disk Image (Swarix.app + Drag-to-Applications) |
-| 🖥️ **Windows** | [**swarix.exe**](https://github.com/RitikkumarAI/swarix/releases/download/v3.11/swarix.exe) | `.exe` | Self-extracting Windows installer |
-| 🍏 **iOS (iPhone/iPad)** | [**swarix-ios.mobileconfig**](https://github.com/RitikkumarAI/swarix/releases/download/v3.11/swarix-ios.mobileconfig) | `.mobileconfig` | Apple WebClip configuration profile |
-| 📦 **Mac Archive** | [**Swarix-for-Mac.zip**](https://github.com/RitikkumarAI/swarix/releases/download/v3.11/Swarix-for-Mac.zip) | `.zip` | Portable Mac bundle with Swarix.app |
-| 📦 **Windows Archive** | [**Swarix-for-Windows.zip**](https://github.com/RitikkumarAI/swarix/releases/download/v3.11/Swarix-for-Windows.zip) | `.zip` | Portable Windows bundle |
+| 📱 **Android** | [**swarix.apk**](https://github.com/RitikkumarAI/swarix/releases/download/v3.12/swarix.apk) | `.apk` | Official installable production APK |
+| 💻 **Mac (macOS)** | [**swarix.dmg**](https://github.com/RitikkumarAI/swarix/releases/download/v3.12/swarix.dmg) | `.dmg` | Native Apple macOS Disk Image (Swarix.app + Drag-to-Applications) |
+| 🖥️ **Windows** | [**swarix.exe**](https://github.com/RitikkumarAI/swarix/releases/download/v3.12/swarix.exe) | `.exe` | Self-extracting Windows installer |
+| 🍏 **iOS (iPhone/iPad)** | [**swarix-ios.mobileconfig**](https://github.com/RitikkumarAI/swarix/releases/download/v3.12/swarix-ios.mobileconfig) | `.mobileconfig` | Apple WebClip configuration profile |
+| 📦 **Mac Archive** | [**Swarix-for-Mac.zip**](https://github.com/RitikkumarAI/swarix/releases/download/v3.12/Swarix-for-Mac.zip) | `.zip` | Portable Mac bundle with Swarix.app |
+| 📦 **Windows Archive** | [**Swarix-for-Windows.zip**](https://github.com/RitikkumarAI/swarix/releases/download/v3.12/Swarix-for-Windows.zip) | `.zip` | Portable Windows bundle |
 | 🌐 **Web Player (Any OS)** | [**Open Web Player**](https://ritikkumarai.github.io/swarix/) | Web / PWA | Instant browser playback & PWA |
 
 ---
 
-### ✨ What's New in v3.11:
-1. 🎵 **100% Uncut Full-Length Songs (Intro to Outro Intact)**:
-   - Switched default Crossfade to **Off (0ms pure gapless)** with an automatic one-time migration so songs no longer start muted or fade out 5 seconds early.
-   - Added duration-verified audio cache integrity (`>= 900KB` and matching track duration floor) so half-downloaded `.m4a`/`.mp3` files are purged automatically, blocked `<60s` / `media_preview_url` clips, enabled ExoPlayer CBR seeking, and filtered local `<45s` clips/ringtones.
-2. 📞 **Fixed Auto-Playing Music After Phone Calls & Alarms**:
-   - Upgraded `AudioFocusManager` + `MusicPlaybackService` `ForwardingPlayer` so paused players explicitly abandon audio focus (`onUserPaused`) and never trigger auto-resume on `AUDIOFOCUS_GAIN` after calls end or alarms stop.
-3. 🧠 **Spotify-Architecture Multi-Stage AI Recommendations (`SpotifyTwoTowerModel` + `SpotifyBaRTBanditService`)**:
-   - **Stage 1 Two-Tower Retrieval:** 16-dimensional L2-normalized Item & Dual-Horizon User Embeddings (long-term taste + short-term session trajectory).
-   - **Stage 2 Contextual Co-Listening:** Expanded Peer-Artist Co-Listening Graph (`CandidateGenerationService` + `CollaborativeFilteringService`).
-   - **Stage 3 Spotify BaRT Bandit:** Beta-Bernoulli / UCB1 Multi-Armed Bandit trained online via Spotify's `>=30s` listen vs `<30s` skip rule.
-   - **Stage 4 Multi-Objective Ranking & Re-Ranking:** Blends `P(SAT)`, `P(Discovery)`, and `P(ContextualFlow)` with MMR artist/album diversity.
+### ✨ What's New in v3.12:
+1. 🎚️ **Apple Music Style Dual-Deck AutoMix Overlap (Toggleable ON/OFF in Settings)**:
+   - Genuine second `ExoPlayer` standby deck pre-buffers the next track and mixes it simultaneously during the final 10 seconds (e.g., bringing Track 2 in smoothly at `2:50` on a `3:00` song) via an equal-power cosine transition curve.
+   - Instant ON/OFF toggle + customizable mix-in overlap timing (`5s`–`15s`) inside **Settings → Apple Music AutoMix Overlap** and **Crossfade Settings**.
+2. 🔍 **Elasticsearch + Hybrid Vector + Typo-Tolerant Search + Related Songs**:
+   - Multi-field BM25 relevance scoring (`title`, `artist`, `album`, `lyrics`), Damerau-Levenshtein & phonetic transliteration typo tolerance, and clickable **Did you mean** query correction.
+   - Character tri-gram sparse cosine + 16-d `SpotifyTwoTowerModel` vector retrieval surfaces **Related & Vector Similar Songs** right under your search hits.
+3. 📝 **Full Lyrics Search Worldwide (`LyricsSearch` + Live LRCLIB Bridge)**:
+   - Type any lyric line in search to match local indexed lyrics or live synchronized lyrics worldwide (`lrclib.net` -> 320kbps full JioSaavn/Audius playback).
+4. 🌟 **Expanded Bollywood & Haryanvi Catalog + Upgraded Spotify AI UX**:
+   - Expanded Bollywood & Haryanvi artist directory with fuzzy spelling resolution (`Masoom Sharma`, `Dhanda Nyoliwala`, `Gulzaar Chhaniwala`, `Pranjal Dahiya`, `Kishore Kumar`, etc.) + regional chart hydration.
+   - Added **Discover Weekly** Two-Tower exploration mix, **Because You Played** Home recommendations & live % sonic match badges.
 """
-    with open("dist/RELEASE_NOTES.md", "w") as f:
+    with open("dist/RELEASE_NOTES.md", "w", encoding="utf-8") as f:
         f.write(notes)
     print("Created dist/RELEASE_NOTES.md successfully.")
 

@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BatteryFull
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Delete
@@ -102,6 +103,10 @@ fun SettingsScreen(
     isEqualizerEnabled: Boolean = false,
     crossfadeEnabled: Boolean = true,
     crossfadeSeconds: Int = 5,
+    appleAutomixEnabled: Boolean = true,
+    appleAutomixSeconds: Int = 10,
+    onToggleAppleAutomix: (Boolean) -> Unit = {},
+    onAppleAutomixSecondsChange: (Int) -> Unit = {},
     sleepTimerMinutesRemaining: Int = 0,
     sleepTimerSecondsRemaining: Int = 0,
     isSleepTimerFading: Boolean = false,
@@ -919,9 +924,94 @@ fun SettingsScreen(
                 }
 
                 item {
+                    GlassSettingsCard(onClick = onOpenCrossfade) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 14.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = if (appleAutomixEnabled) colors.primaryAccent else colors.secondaryText,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Spacer(modifier = Modifier.width(14.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Apple Music AutoMix Overlap",
+                                        style = MaterialTheme.typography.bodyLarge.copy(
+                                            fontWeight = FontWeight.Medium,
+                                            color = colors.primaryText
+                                        )
+                                    )
+                                    Text(
+                                        text = if (appleAutomixEnabled)
+                                            "On • Next track blends in ${appleAutomixSeconds}s early (e.g. 2:50 on a 3:00 track)"
+                                        else
+                                            "Off • Songs finish cleanly without overlapping",
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            color = if (appleAutomixEnabled) colors.primaryAccent else colors.mutedText
+                                        )
+                                    )
+                                }
+                                Switch(
+                                    checked = appleAutomixEnabled,
+                                    onCheckedChange = onToggleAppleAutomix,
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = Color.White,
+                                        checkedTrackColor = colors.primaryAccent,
+                                        uncheckedThumbColor = Color.White,
+                                        uncheckedTrackColor = if (isDark) Color(0xFF282E3A) else colors.divider,
+                                        uncheckedBorderColor = Color.White.copy(alpha = 0.14f)
+                                    ),
+                                    modifier = Modifier.testTag("switch_apple_automix")
+                                )
+                            }
+                            if (appleAutomixEnabled) {
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    listOf(6, 8, 10, 12, 15).forEach { sec ->
+                                        val selected = appleAutomixSeconds == sec
+                                        Surface(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .clickable { onAppleAutomixSecondsChange(sec) }
+                                                .testTag("automix_sec_${sec}"),
+                                            color = if (selected) colors.primaryAccent else colors.elevatedSurface
+                                        ) {
+                                            Box(
+                                                modifier = Modifier.padding(vertical = 7.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = "${sec}s",
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                        color = if (selected) colors.mainBackground else colors.primaryText
+                                                    )
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                item {
                     SettingsRow(
                         icon = Icons.AutoMirrored.Filled.CompareArrows,
-                        title = "Crossfade",
+                        title = "Crossfade & Transition Curve",
                         value = if (crossfadeEnabled && crossfadeSeconds > 0) "${crossfadeSeconds}s" else "Off",
                         onClick = onOpenCrossfade
                     )

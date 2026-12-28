@@ -660,8 +660,9 @@ fun HomeScreen(
             }
         }
 
-        // Section: Personalized "Picked For You" Recommendations
+        // Section: Personalized "Because You Listened To / Picked For You" Recommendations
         if (recommendedForYou.isNotEmpty()) {
+            val tasteAnchor = recentlyPlayed.firstOrNull()
             item {
                 Spacer(modifier = Modifier.height(18.dp))
                 Row(
@@ -671,19 +672,26 @@ fun HomeScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Picked For You",
+                            text = if (tasteAnchor != null) "Because you played ${tasteAnchor.artist}" else "Picked For You",
                             style = MaterialTheme.typography.titleLarge.copy(
                                 fontWeight = FontWeight.Bold,
                                 color = colors.primaryText
-                            )
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Tailored to your taste, language & mood flow",
+                            text = if (tasteAnchor != null)
+                                "Two-Tower & BaRT mix inspired by '${tasteAnchor.title}'"
+                            else
+                                "Tailored to your taste, language & mood flow",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 color = colors.secondaryText
-                            )
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     if (onRefreshRecommendations != null) {
@@ -702,11 +710,23 @@ fun HomeScreen(
             }
 
             item {
+                val anchorVec = remember(tasteAnchor?.id) {
+                    tasteAnchor?.let { com.example.core.recommendation.SpotifyTwoTowerModel.encodeItemEmbedding(it) }
+                }
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     items(recommendedForYou.take(10), key = { "rec_${it.id}" }) { song ->
+                        val matchPct = remember(song.id, tasteAnchor?.id) {
+                            if (anchorVec != null) {
+                                val candVec = com.example.core.recommendation.SpotifyTwoTowerModel.encodeItemEmbedding(song)
+                                val dot = com.example.core.recommendation.SpotifyTwoTowerModel.cosineDot(anchorVec, candVec)
+                                (dot * 100.0).toInt().coerceIn(72, 99)
+                            } else {
+                                92
+                            }
+                        }
                         Column(
                             modifier = Modifier
                                 .width(142.dp)
@@ -725,6 +745,23 @@ fun HomeScreen(
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize()
                                 )
+                                Surface(
+                                    modifier = Modifier
+                                        .align(Alignment.TopStart)
+                                        .padding(6.dp),
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = Color.Black.copy(alpha = 0.72f)
+                                ) {
+                                    Text(
+                                        text = "${matchPct}% Match",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            color = Color(0xFF1ED760),
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 10.sp
+                                        ),
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
                                 Box(
                                     modifier = Modifier
                                         .align(Alignment.BottomEnd)

@@ -96,6 +96,24 @@ object ArtistCatalogRegistry {
         entry("Anuradha Paudwal", ArtistRegionCategory.BOLLYWOOD, "Female Playback", "Hindi"),
         entry("Madhubanti Bagchi", ArtistRegionCategory.BOLLYWOOD, "Female Playback", "Hindi"),
         entry("Shilpa Shinde", ArtistRegionCategory.BOLLYWOOD, "Female Playback", "Hindi"),
+        entry("Kishore Kumar", ArtistRegionCategory.BOLLYWOOD, "Classic Legend", "Hindi", listOf("kishore da", "kishor kumar")),
+        entry("Mohammed Rafi", ArtistRegionCategory.BOLLYWOOD, "Classic Legend", "Hindi", listOf("rafi", "mohd rafi", "mohammad rafi")),
+        entry("Lata Mangeshkar", ArtistRegionCategory.BOLLYWOOD, "Classic Legend", "Hindi", listOf("lata ji", "lata didi")),
+        entry("Asha Bhosle", ArtistRegionCategory.BOLLYWOOD, "Classic Legend", "Hindi", listOf("asha ji")),
+        entry("Mukesh", ArtistRegionCategory.BOLLYWOOD, "Classic Legend", "Hindi", listOf("mukesh chand")),
+        entry("Jagjit Singh", ArtistRegionCategory.BOLLYWOOD, "Ghazal Maestro", "Hindi", listOf("jagjit")),
+        entry("Nusrat Fateh Ali Khan", ArtistRegionCategory.BOLLYWOOD, "Qawwali & Sufi", "Hindi", listOf("nfak", "nusrat")),
+        entry("Pritam", ArtistRegionCategory.BOLLYWOOD, "Composer & Hits", "Hindi", listOf("pritam chakraborty")),
+        entry("Vishal-Shekhar", ArtistRegionCategory.BOLLYWOOD, "Composer Duo", "Hindi", listOf("vishal shekhar")),
+        entry("Mithoon", ArtistRegionCategory.BOLLYWOOD, "Composer & Ballads", "Hindi"),
+        entry("Sachin-Jigar", ArtistRegionCategory.BOLLYWOOD, "Composer Duo", "Hindi", listOf("sachin jigar")),
+        entry("Stebin Ben", ArtistRegionCategory.BOLLYWOOD, "Male Playback", "Hindi", listOf("stebin")),
+        entry("Rohanpreet Singh", ArtistRegionCategory.BOLLYWOOD, "Male Playback", "Hindi", listOf("rohanpreet")),
+        entry("Yasser Desai", ArtistRegionCategory.BOLLYWOOD, "Male Playback", "Hindi", listOf("yasser")),
+        entry("Shafqat Amanat Ali", ArtistRegionCategory.BOLLYWOOD, "Sufi & Playback", "Hindi", listOf("shafqat")),
+        entry("Roop Kumar Rathod", ArtistRegionCategory.BOLLYWOOD, "Male Playback", "Hindi"),
+        entry("Kunal Ganjawala", ArtistRegionCategory.BOLLYWOOD, "Male Playback", "Hindi"),
+        entry("Ash King", ArtistRegionCategory.BOLLYWOOD, "Male Playback", "Hindi"),
 
         // 2. Punjabi Singers - Male
         entry("Diljit Dosanjh", ArtistRegionCategory.PUNJABI, "Male Punjabi", "Punjabi", listOf("diljit")),
@@ -178,8 +196,19 @@ object ArtistCatalogRegistry {
         entry("TR Panchal", ArtistRegionCategory.HARYANVI, "Male Haryanvi", "Haryanvi"),
         entry("Mohit Sharma", ArtistRegionCategory.HARYANVI, "Male Haryanvi", "Haryanvi"),
         entry("Banjaare", ArtistRegionCategory.HARYANVI, "Male Haryanvi", "Haryanvi"),
+        entry("Sumit Goswami", ArtistRegionCategory.HARYANVI, "Male Haryanvi", "Haryanvi", listOf("sumit goswami haryanvi")),
+        entry("Ndee Kundu", ArtistRegionCategory.HARYANVI, "Male Haryanvi", "Haryanvi", listOf("ndee")),
+        entry("Vishvajeet Choudhary", ArtistRegionCategory.HARYANVI, "Male Haryanvi", "Haryanvi", listOf("vishvajeet")),
+        entry("Ramkesh Jiwanpurwala", ArtistRegionCategory.HARYANVI, "Male Haryanvi", "Haryanvi", listOf("ramkesh")),
+        entry("Virender Dahiya", ArtistRegionCategory.HARYANVI, "Male Haryanvi", "Haryanvi"),
+        entry("Aman Jaji", ArtistRegionCategory.HARYANVI, "Male Haryanvi", "Haryanvi"),
+        entry("Harsh Likhari", ArtistRegionCategory.HARYANVI, "Male Haryanvi", "Haryanvi"),
+        entry("KP Kundu", ArtistRegionCategory.HARYANVI, "Male Haryanvi", "Haryanvi"),
+        entry("Kay D", ArtistRegionCategory.HARYANVI, "Male Haryanvi", "Haryanvi"),
         // 3. Haryanvi Singers - Female
         entry("Renuka Panwar", ArtistRegionCategory.HARYANVI, "Female Haryanvi", "Haryanvi", listOf("renuka")),
+        entry("Pranjal Dahiya", ArtistRegionCategory.HARYANVI, "Haryanvi Star", "Haryanvi", listOf("pranjal")),
+        entry("Sapna Choudhary", ArtistRegionCategory.HARYANVI, "Haryanvi Queen", "Haryanvi", listOf("sapna choudhary", "sapna")),
         entry("Ruchika Jangid", ArtistRegionCategory.HARYANVI, "Female Haryanvi", "Haryanvi", listOf("ruchika")),
         entry("Anjali 99", ArtistRegionCategory.HARYANVI, "Female Haryanvi", "Haryanvi"),
         entry("Komal Chaudhary", ArtistRegionCategory.HARYANVI, "Female Haryanvi", "Haryanvi"),
@@ -353,7 +382,43 @@ object ArtistCatalogRegistry {
                 a.aliases.any { it.equals(cleaned, ignoreCase = true) }
         } ?: allArtists.firstOrNull { a ->
             a.name.lowercase().startsWith(cleaned) && cleaned.length >= 4
+        } ?: if (cleaned.length >= 4) findFuzzyArtist(cleaned) else null
+    }
+
+    /**
+     * Resolves a singer despite spelling mistakes (e.g. "masom shrma", "arjit sing", "gulzar chaniwala").
+     */
+    fun findFuzzyArtist(query: String): RegisteredArtist? {
+        val cleaned = com.example.core.search.SwarixElasticVectorSearchEngine.normalize(query)
+        if (cleaned.length < 4) return null
+        val qPhonetic = com.example.core.search.SwarixElasticVectorSearchEngine.normalizePhonetic(cleaned)
+
+        var bestArtist: RegisteredArtist? = null
+        var bestScore = Int.MAX_VALUE
+
+        for (artist in allArtists) {
+            val candidates = listOf(artist.name.lowercase()) + artist.aliases.map { it.lowercase() }
+            for (cand in candidates) {
+                if (cand.length < 4) continue
+                if (cand == cleaned) return artist
+                val candPhonetic = com.example.core.search.SwarixElasticVectorSearchEngine.normalizePhonetic(cand)
+                if (qPhonetic.length >= 4 && qPhonetic == candPhonetic) return artist
+
+                if (kotlin.math.abs(cand.length - cleaned.length) <= 3) {
+                    val dist = com.example.core.search.SwarixElasticVectorSearchEngine.damerauLevenshtein(cleaned, cand)
+                    val maxAllowed = when {
+                        cand.length >= 12 -> 3
+                        cand.length >= 6 -> 2
+                        else -> 1
+                    }
+                    if (dist <= maxAllowed && dist < bestScore) {
+                        bestScore = dist
+                        bestArtist = artist
+                    }
+                }
+            }
         }
+        return bestArtist
     }
 
     /**
@@ -363,15 +428,13 @@ object ArtistCatalogRegistry {
         val q = query.trim().lowercase()
         if (q.isBlank()) return emptyList()
         val exact = findExactOrCloseArtist(q)
+        val fuzzy = if (exact == null && q.length >= 4) findFuzzyArtist(q) else null
         val matches = allArtists.filter { a ->
             a.name.lowercase().contains(q) ||
                 q.contains(a.name.lowercase()) ||
                 a.aliases.any { it.lowercase().contains(q) || q.contains(it.lowercase()) }
         }
-        return if (exact != null) {
-            (listOf(exact) + matches).distinctBy { it.name.lowercase() }
-        } else {
-            matches
-        }
+        val combined = listOfNotNull(exact, fuzzy) + matches
+        return combined.distinctBy { it.name.lowercase() }
     }
 }

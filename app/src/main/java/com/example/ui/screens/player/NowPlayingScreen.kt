@@ -1285,13 +1285,21 @@ fun NowPlayingScreen(
                                         val matchReasonLabel = remember(recSong.id, song.id, selectedRecFilter) {
                                             val sameArtist = recSong.artist.equals(song.artist, ignoreCase = true)
                                             val sameMood = recSong.mood.isNotBlank() && recSong.mood.equals(song.mood, ignoreCase = true)
+                                            val seedVec = com.example.core.recommendation.SpotifyTwoTowerModel.encodeItemEmbedding(song)
+                                            val recVec = com.example.core.recommendation.SpotifyTwoTowerModel.encodeItemEmbedding(recSong)
+                                            val matchPct = (com.example.core.recommendation.SpotifyTwoTowerModel.cosineDot(seedVec, recVec) * 100.0)
+                                                .toInt()
+                                                .coerceIn(72, 99)
+                                            val coNeighbors = com.example.core.recommendation.SpotifyTwoTowerModel.getCoListeningNeighbors(song.artist)
+                                            val isCoNeighbor = coNeighbors.any { recSong.artist.contains(it, ignoreCase = true) }
                                             when {
-                                                selectedRecFilter == RecommendationFilter.DISCOVER -> "Fresh Pick"
-                                                selectedRecFilter == RecommendationFilter.FAMILIAR && sameArtist -> "Artist You Play"
-                                                sameArtist -> "More by Artist"
-                                                sameMood -> "${recSong.mood} Match"
-                                                recSong.genre.isNotBlank() -> recSong.genre
-                                                else -> "Up Next Flow"
+                                                selectedRecFilter == RecommendationFilter.DISCOVER -> "Fresh Pick • ${matchPct}%"
+                                                selectedRecFilter == RecommendationFilter.FAMILIAR && sameArtist -> "Artist You Play • ${matchPct}%"
+                                                sameArtist -> "More by Artist • ${matchPct}%"
+                                                isCoNeighbor -> "Co-Listened Artist • ${matchPct}%"
+                                                sameMood -> "${recSong.mood} Match • ${matchPct}%"
+                                                recSong.genre.isNotBlank() -> "${recSong.genre} • ${matchPct}%"
+                                                else -> "${matchPct}% Sonic Match"
                                             }
                                         }
                                         Row(

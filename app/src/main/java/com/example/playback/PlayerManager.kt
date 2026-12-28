@@ -50,8 +50,14 @@ class PlayerManager private constructor(private val context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var progressJob: Job? = null
 
-    // Media3 ExoPlayer instance initialized via MusicPlayerInitializer
-    val exoPlayer: ExoPlayer = MusicPlayerInitializer.createExoPlayer(context)
+    // Primary and standby Media3 ExoPlayer decks enabling genuine Apple Music dual-deck overlap
+    private var activeDeck: ExoPlayer = MusicPlayerInitializer.createExoPlayer(context)
+    private var standbyDeck: ExoPlayer? = null
+
+    val exoPlayer: ExoPlayer
+        get() = activeDeck
+
+    var onActiveDeckSwapped: ((oldPlayer: ExoPlayer, newPlayer: ExoPlayer) -> Unit)? = null
 
     val equalizerHelper = EqualizerHelper(context)
     val bassHapticEngine = BassHapticEngine(context)
@@ -122,6 +128,23 @@ class PlayerManager private constructor(private val context: Context) {
 
     private var crossfadeJob: Job? = null
     private var isFadingOut = false
+
+    private val _appleAutomixEnabled = MutableStateFlow(true)
+    val appleAutomixEnabled: StateFlow<Boolean> = _appleAutomixEnabled.asStateFlow()
+
+    private val _appleAutomixSeconds = MutableStateFlow(10)
+    val appleAutomixSeconds: StateFlow<Int> = _appleAutomixSeconds.asStateFlow()
+
+    private val _isAutomixBlending = MutableStateFlow(false)
+    val isAutomixBlending: StateFlow<Boolean> = _isAutomixBlending.asStateFlow()
+
+    private val _automixIncomingTitle = MutableStateFlow<String?>(null)
+    val automixIncomingTitle: StateFlow<String?> = _automixIncomingTitle.asStateFlow()
+
+    private var automixArmedForSongId: String? = null
+    private var automixPreparedSong: Song? = null
+    private var automixPreparedIndex: Int = -1
+    private var automixBlendJob: Job? = null
 
     private val _smartAutoplayEnabled = MutableStateFlow(true)
     val smartAutoplayEnabled: StateFlow<Boolean> = _smartAutoplayEnabled.asStateFlow()
@@ -325,209 +348,229 @@ class PlayerManager private constructor(private val context: Context) {
         diagnosticLogger.dumpLogsToLogcat("Manual Request")
     }
 
-    init {
-        MusicPlayerInitializer.verifyConfiguration(exoPlayer)
-        exoPlayer.addAnalyticsListener(diagnosticLogger)
-        playbackHealthManager.startMonitoring()
-        exoPlayer.addListener(object : Player.Listener {
-            override fun onIsPlayingChanged(playing: Boolean) {
-                _isPlaying.value = playing
-                bassHapticEngine.onPlaybackStateChanged(playing, _currentSong.value)
-                if (playing) {
-                    startProgressTracking()
-                } else {
-                    stopProgressTracking()
-                }
+    private val primaryPlayerListener = object : Player.Listener {
+        override fun onIsPlayingChanged(playing: Boolean) {
+            _isPlaying.value = playing
+            bassHapticEngine.onPlaybackStateChanged(playing, _currentSong.value)
+            if (playing) {
+                startProgressTracking()
+            } else {
+                stopProgressTracking()
             }
+        }
 
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                playbackHealthManager.onPlaybackStateChanged(playbackState)
-                if (playbackState == Player.STATE_READY) {
-                    playbackRetryCount = 0
-                    consecutiveErrorCount = 0
-                    playbackHealthManager.onPlaybackReady()
-                    val actualDur = exoPlayer.duration
-                    if (actualDur > 0L && actualDur != C.TIME_UNSET) {
-                        val cur = _currentSong.value
-                        if (cur == null || actualDur >= 60_000L || cur.durationMs <= 0L) {
-                            _durationMs.value = actualDur
-                            if (cur != null && (cur.durationMs <= 0L || kotlin.math.abs(cur.durationMs - actualDur) > 2000L)) {
-                                val updatedSong = cur.copy(durationMs = actualDur)
-                                _currentSong.value = updatedSong
-                                _queue.value = _queue.value.map { if (it.id == cur.id) updatedSong else it }
-                            }
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            playbackHealthManager.onPlaybackStateChanged(playbackState)
+            if (playbackState == Player.STATE_READY) {
+                playbackRetryCount = 0
+                consecutiveErrorCount = 0
+                playbackHealthManager.onPlaybackReady()
+                val actualDur = exoPlayer.duration
+                if (actualDur > 0L && actualDur != C.TIME_UNSET) {
+                    val cur = _currentSong.value
+                    if (cur == null || actualDur >= 60_000L || cur.durationMs <= 0L) {
+                        _durationMs.value = actualDur
+                        if (cur != null && (cur.durationMs <= 0L || kotlin.math.abs(cur.durationMs - actualDur) > 2000L)) {
+                            val updatedSong = cur.copy(durationMs = actualDur)
+                            _currentSong.value = updatedSong
+                            _queue.value = _queue.value.map { if (it.id == cur.id) updatedSong else it }
                         }
                     }
-                    if (!isFadingOut && !_isSleepTimerFading.value) {
-                        exoPlayer.volume = 1.0f
-                    }
-                    equalizerHelper.initSession(exoPlayer.audioSessionId)
-                    bassHapticEngine.initSession(exoPlayer.audioSessionId)
-                } else if (playbackState == Player.STATE_ENDED) {
+                }
+                if (!isFadingOut && !_isSleepTimerFading.value && !_isAutomixBlending.value) {
+                    exoPlayer.volume = 1.0f
+                }
+                equalizerHelper.initSession(exoPlayer.audioSessionId)
+                bassHapticEngine.initSession(exoPlayer.audioSessionId)
+            } else if (playbackState == Player.STATE_ENDED) {
+                if (_isAutomixBlending.value && automixPreparedSong != null && standbyDeck != null) {
+                    completeAutomixHandoff()
+                } else {
                     _currentSong.value?.let { recordTrackEnd(it, isNaturalEnd = true) }
                     handleTrackEnded()
                 }
             }
+        }
 
-            /**
-             * True Gapless Transition Handler:
-             * Fires seamlessly as ExoPlayer transitions between media items in its pre-buffered timeline
-             * without stalling, re-buffering, or tearing down audio sinks.
-             */
-            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+        /**
+         * True Gapless Transition Handler:
+         * Fires seamlessly as ExoPlayer transitions between media items in its pre-buffered timeline
+         * without stalling, re-buffering, or tearing down audio sinks.
+         */
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            playbackRetryCount = 0
+            cancelAutomixBlend(restoreVolume = false)
+            val rawIndex = exoPlayer.currentMediaItemIndex
+            val q = _queue.value
+            val mediaId = mediaItem?.mediaId
+            val newIndex = if (!mediaId.isNullOrBlank()) {
+                q.indexOfFirst { it.id == mediaId }.takeIf { it >= 0 } ?: rawIndex
+            } else {
+                rawIndex
+            }
+            if (newIndex in q.indices) {
+                val previousSong = _currentSong.value
+                if (previousSong != null && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+                    recordTrackEnd(previousSong, isNaturalEnd = true)
+                }
+
+                val nextSong = q[newIndex]
+                _queueIndex.value = newIndex
+                _currentSong.value = nextSong
+                _currentPositionMs.value = 0L
+                _durationMs.value = if (nextSong.durationMs > 0) nextSong.durationMs else exoPlayer.duration.coerceAtLeast(0L)
+                recordSessionTrack(nextSong)
+                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK) {
+                    onPlaybackStartRecorded?.invoke(nextSong, currentPlaybackSource)
+                }
+                equalizerHelper.initSession(exoPlayer.audioSessionId)
+                bassHapticEngine.initSession(exoPlayer.audioSessionId)
+                bassHapticEngine.onPlaybackStateChanged(_isPlaying.value, nextSong)
                 playbackRetryCount = 0
-                val rawIndex = exoPlayer.currentMediaItemIndex
-                val q = _queue.value
-                val mediaId = mediaItem?.mediaId
-                val newIndex = if (!mediaId.isNullOrBlank()) {
-                    q.indexOfFirst { it.id == mediaId }.takeIf { it >= 0 } ?: rawIndex
+                isFadingOut = false
+
+                // If crossfade is explicitly enabled, apply subtle fade-in without muting the track intro
+                if (_crossfadeEnabled.value && _crossfadeSeconds.value > 0) {
+                    startFadeIn(_crossfadeSeconds.value.coerceAtMost(2))
                 } else {
-                    rawIndex
+                    exoPlayer.volume = 1.0f
                 }
-                if (newIndex in q.indices) {
-                    val previousSong = _currentSong.value
-                    if (previousSong != null && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
-                        recordTrackEnd(previousSong, isNaturalEnd = true)
-                    }
 
-                    val nextSong = q[newIndex]
-                    _queueIndex.value = newIndex
-                    _currentSong.value = nextSong
-                    _currentPositionMs.value = 0L
-                    _durationMs.value = if (nextSong.durationMs > 0) nextSong.durationMs else exoPlayer.duration.coerceAtLeast(0L)
-                    recordSessionTrack(nextSong)
-                    if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK) {
-                        onPlaybackStartRecorded?.invoke(nextSong, currentPlaybackSource)
-                    }
-                    equalizerHelper.initSession(exoPlayer.audioSessionId)
-                    bassHapticEngine.initSession(exoPlayer.audioSessionId)
-                    bassHapticEngine.onPlaybackStateChanged(_isPlaying.value, nextSong)
-                    playbackRetryCount = 0
-                    isFadingOut = false
-
-                    // If crossfade is explicitly enabled, apply subtle fade-in without muting the track intro
-                    if (_crossfadeEnabled.value && _crossfadeSeconds.value > 0) {
-                        startFadeIn(_crossfadeSeconds.value.coerceAtMost(2))
-                    } else {
-                        exoPlayer.volume = 1.0f
-                    }
-
-                    // Proactively refill Up-Next recommendations when approaching queue end
-                    if (_smartAutoplayEnabled.value && _repeatMode.value == RepeatMode.OFF && newIndex >= q.size - 2) {
-                        triggerSmartAutoplay(q, advanceImmediately = false)
-                    }
-
-                    // Automatically cache newly started track in background for offline playback
-                    LocalStorageCacheManager.getInstance(context).cacheRecentlyPlayedSong(nextSong)
-                    fetchAndAttachArtworkBitmap(nextSong)
+                // Proactively refill Up-Next recommendations when approaching queue end
+                if (_smartAutoplayEnabled.value && _repeatMode.value == RepeatMode.OFF && newIndex >= q.size - 2) {
+                    triggerSmartAutoplay(q, advanceImmediately = false)
                 }
+
+                // Automatically cache newly started track in background for offline playback
+                LocalStorageCacheManager.getInstance(context).cacheRecentlyPlayedSong(nextSong)
+                fetchAndAttachArtworkBitmap(nextSong)
+            }
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            Log.e("PlayerManager", "Playback error: ${error.message} (code: ${error.errorCode})", error)
+            cancelAutomixBlend(restoreVolume = false)
+            val shouldAutoResume = isAutoResumeAllowedOnError() || exoPlayer.playWhenReady
+            if (!shouldAutoResume) {
+                // Track was only passively restored while paused: do NOT auto-play or trigger error loops.
+                playbackRetryCount = 0
+                consecutiveErrorCount = 0
+                _isPlaying.value = false
+                exoPlayer.playWhenReady = false
+                exoPlayer.stop()
+                return
             }
 
-            override fun onPlayerError(error: PlaybackException) {
-                Log.e("PlayerManager", "Playback error: ${error.message} (code: ${error.errorCode})", error)
-                val shouldAutoResume = isAutoResumeAllowedOnError() || exoPlayer.playWhenReady
-                if (!shouldAutoResume) {
-                    // Track was only passively restored while paused: do NOT auto-play or trigger error loops.
-                    playbackRetryCount = 0
-                    consecutiveErrorCount = 0
-                    _isPlaying.value = false
-                    exoPlayer.playWhenReady = false
-                    exoPlayer.stop()
+            val savedPos = exoPlayer.currentPosition.coerceAtLeast(0L)
+            var cause: Throwable? = error
+            var isHttpStatusFailure = false
+            while (cause != null) {
+                if (cause is HttpDataSource.InvalidResponseCodeException) {
+                    isHttpStatusFailure = true
+                    break
+                }
+                cause = cause.cause
+            }
+
+            val cur = _currentSong.value
+            if (cur != null) {
+                // Reject preview clips immediately instead of stepping/looping them
+                val uri = cur.contentUri
+                if (!cur.isLocal && !isHttpStatusFailure && playbackRetryCount < 1 &&
+                    !uri.contains("audio-ssl.itunes.apple.com") && !uri.contains("preview.saavncdn.com")
+                ) {
+                    playbackRetryCount++
+                    Log.w("PlayerManager", "Transient stream drop at ${savedPos}ms, retrying same URL first...")
+                    errorRetryJob?.cancel()
+                    errorRetryJob = scope.launch {
+                        delay(450L)
+                        try {
+                            if (_currentSong.value?.id == cur.id && isAutoResumeAllowedOnError()) {
+                                exoPlayer.prepare()
+                                if (savedPos > 0L) {
+                                    val idx = exoPlayer.currentMediaItemIndex.coerceAtLeast(0)
+                                    exoPlayer.seekTo(idx, savedPos)
+                                }
+                                exoPlayer.play()
+                            }
+                        } catch (e: Exception) {
+                            Log.e("PlayerManager", "Same-stream position retry failed: ${e.message}")
+                        }
+                    }
                     return
                 }
 
-                val savedPos = exoPlayer.currentPosition.coerceAtLeast(0L)
-                var cause: Throwable? = error
-                var isHttpStatusFailure = false
-                while (cause != null) {
-                    if (cause is HttpDataSource.InvalidResponseCodeException) {
-                        isHttpStatusFailure = true
-                        break
-                    }
-                    cause = cause.cause
-                }
-
-                val cur = _currentSong.value
-                if (cur != null) {
-                    // Reject preview clips immediately instead of stepping/looping them
-                    val uri = cur.contentUri
-                    if (!cur.isLocal && !isHttpStatusFailure && playbackRetryCount < 1 &&
-                        !uri.contains("audio-ssl.itunes.apple.com") && !uri.contains("preview.saavncdn.com")
-                    ) {
-                        playbackRetryCount++
-                        Log.w("PlayerManager", "Transient stream drop at ${savedPos}ms, retrying same URL first...")
-                        errorRetryJob?.cancel()
-                        errorRetryJob = scope.launch {
-                            delay(450L)
-                            try {
-                                if (_currentSong.value?.id == cur.id && isAutoResumeAllowedOnError()) {
-                                    exoPlayer.prepare()
-                                    if (savedPos > 0L) {
-                                        val idx = exoPlayer.currentMediaItemIndex.coerceAtLeast(0)
-                                        exoPlayer.seekTo(idx, savedPos)
-                                    }
-                                    exoPlayer.play()
-                                }
-                            } catch (e: Exception) {
-                                Log.e("PlayerManager", "Same-stream position retry failed: ${e.message}")
-                            }
+                if (uri.contains("_96.mp4") || uri.contains("_160.mp4") || uri.contains("_320.mp4")) {
+                    val currentEffectiveSuffix = activeFallbackSuffixOverride ?: qualityTargetSuffix()
+                    val nextSuffix = nextFallbackQualitySuffix(currentEffectiveSuffix)
+                    if (nextSuffix != null) {
+                        activeFallbackSuffixOverride = nextSuffix
+                        playbackRetryCount = 0
+                        Log.w("PlayerManager", "$currentEffectiveSuffix CDN stream failed at ${savedPos}ms, stepping down to $nextSuffix")
+                        replaceCurrentMediaItemPreservingQueue(toMediaItem(cur, nextSuffix))
+                        exoPlayer.prepare()
+                        if (savedPos > 0L) {
+                            val idx = exoPlayer.currentMediaItemIndex.coerceAtLeast(0)
+                            exoPlayer.seekTo(idx, savedPos)
                         }
-                        return
-                    }
-
-                    if (uri.contains("_96.mp4") || uri.contains("_160.mp4") || uri.contains("_320.mp4")) {
-                        val currentEffectiveSuffix = activeFallbackSuffixOverride ?: qualityTargetSuffix()
-                        val nextSuffix = nextFallbackQualitySuffix(currentEffectiveSuffix)
-                        if (nextSuffix != null) {
-                            activeFallbackSuffixOverride = nextSuffix
-                            playbackRetryCount = 0
-                            Log.w("PlayerManager", "$currentEffectiveSuffix CDN stream failed at ${savedPos}ms, stepping down to $nextSuffix")
-                            replaceCurrentMediaItemPreservingQueue(toMediaItem(cur, nextSuffix))
-                            exoPlayer.prepare()
-                            if (savedPos > 0L) {
-                                val idx = exoPlayer.currentMediaItemIndex.coerceAtLeast(0)
-                                exoPlayer.seekTo(idx, savedPos)
-                            }
-                            exoPlayer.play()
-                            return
-                        }
-                    }
-                    // If CDN stream URL is expired or unbridged preview, try resolving a fresh stream once on IO
-                    if (!cur.isLocal && attemptedStreamRefreshIds.add(cur.id)) {
-                        streamResolveJob?.cancel()
-                        streamResolveJob = scope.launch {
-                            val resolved = try {
-                                withContext(Dispatchers.IO) {
-                                    com.example.data.remote.JioSaavnService.resolvePlayableSong(cur)
-                                }
-                            } catch (e: Exception) {
-                                Log.w("PlayerManager", "Stream re-resolve failed for ${cur.title}: ${e.message}")
-                                cur
-                            }
-                            if (_currentSong.value?.id == cur.id && isAutoResumeAllowedOnError()) {
-                                if (resolved.contentUri.isNotBlank() && resolved.isAvailable && resolved.contentUri != cur.contentUri) {
-                                    _currentSong.value = resolved
-                                    _queue.value = _queue.value.map { if (it.id == resolved.id) resolved else it }
-                                    activeFallbackSuffixOverride = null
-                                    playbackRetryCount = 0
-                                    replaceCurrentMediaItemPreservingQueue(toMediaItem(resolved))
-                                    exoPlayer.prepare()
-                                    if (savedPos > 0L && (resolved.durationMs <= 0L || resolved.durationMs > savedPos + 3_000L)) {
-                                        val idx = exoPlayer.currentMediaItemIndex.coerceAtLeast(0)
-                                        exoPlayer.seekTo(idx, savedPos)
-                                    }
-                                    exoPlayer.play()
-                                } else {
-                                    handleExhaustedTrackError(error, cur, savedPos)
-                                }
-                            }
-                        }
+                        exoPlayer.play()
                         return
                     }
                 }
-                handleExhaustedTrackError(error, cur, savedPos)
+                // If CDN stream URL is expired or unbridged preview, try resolving a fresh stream once on IO
+                if (!cur.isLocal && attemptedStreamRefreshIds.add(cur.id)) {
+                    streamResolveJob?.cancel()
+                    streamResolveJob = scope.launch {
+                        val resolved = try {
+                            withContext(Dispatchers.IO) {
+                                com.example.data.remote.JioSaavnService.resolvePlayableSong(cur)
+                            }
+                        } catch (e: Exception) {
+                            Log.w("PlayerManager", "Stream re-resolve failed for ${cur.title}: ${e.message}")
+                            cur
+                        }
+                        if (_currentSong.value?.id == cur.id && isAutoResumeAllowedOnError()) {
+                            if (resolved.contentUri.isNotBlank() && resolved.isAvailable && resolved.contentUri != cur.contentUri) {
+                                _currentSong.value = resolved
+                                _queue.value = _queue.value.map { if (it.id == resolved.id) resolved else it }
+                                activeFallbackSuffixOverride = null
+                                playbackRetryCount = 0
+                                replaceCurrentMediaItemPreservingQueue(toMediaItem(resolved))
+                                exoPlayer.prepare()
+                                if (savedPos > 0L && (resolved.durationMs <= 0L || resolved.durationMs > savedPos + 3_000L)) {
+                                    val idx = exoPlayer.currentMediaItemIndex.coerceAtLeast(0)
+                                    exoPlayer.seekTo(idx, savedPos)
+                                }
+                                exoPlayer.play()
+                            } else {
+                                handleExhaustedTrackError(error, cur, savedPos)
+                            }
+                        }
+                    }
+                    return
+                }
             }
-        })
+            handleExhaustedTrackError(error, cur, savedPos)
+        }
+    }
+
+    private fun attachPrimaryDeck(deck: ExoPlayer) {
+        deck.addAnalyticsListener(diagnosticLogger)
+        deck.addListener(primaryPlayerListener)
+    }
+
+    private fun detachPrimaryDeck(deck: ExoPlayer) {
+        try {
+            deck.removeListener(primaryPlayerListener)
+            deck.removeAnalyticsListener(diagnosticLogger)
+        } catch (_: Throwable) {
+        }
+    }
+
+    init {
+        MusicPlayerInitializer.verifyConfiguration(activeDeck)
+        playbackHealthManager.startMonitoring()
+        attachPrimaryDeck(activeDeck)
     }
 
     private fun replaceCurrentMediaItemPreservingQueue(replacement: MediaItem) {
@@ -751,6 +794,7 @@ class PlayerManager private constructor(private val context: Context) {
     }
 
     private fun playSongInternal(song: Song, newQueue: List<Song>? = null, resetErrorStreak: Boolean) {
+        cancelAutomixBlend(restoreVolume = true)
         userRequestedPlayback = true
         activeFallbackSuffixOverride = null
         errorRetryJob?.cancel()
@@ -834,6 +878,7 @@ class PlayerManager private constructor(private val context: Context) {
     }
 
     fun pausePlayback() {
+        cancelAutomixBlend(restoreVolume = true)
         userRequestedPlayback = false
         audioFocusManager.onUserPaused()
         exoPlayer.pause()
@@ -860,6 +905,7 @@ class PlayerManager private constructor(private val context: Context) {
     }
 
     fun playNext(fromError: Boolean = false) {
+        cancelAutomixBlend(restoreVolume = true)
         val q = _queue.value
         if (q.isEmpty()) return
         userRequestedPlayback = true
@@ -1000,6 +1046,7 @@ class PlayerManager private constructor(private val context: Context) {
     }
 
     fun playPrevious() {
+        cancelAutomixBlend(restoreVolume = true)
         val q = _queue.value
         if (q.isEmpty()) return
         userRequestedPlayback = true
@@ -1042,6 +1089,7 @@ class PlayerManager private constructor(private val context: Context) {
     }
 
     fun seekTo(positionMs: Long) {
+        cancelAutomixBlend(restoreVolume = true)
         exoPlayer.seekTo(positionMs)
         _currentPositionMs.value = positionMs
     }
@@ -1165,6 +1213,7 @@ class PlayerManager private constructor(private val context: Context) {
 
     fun stopAndClear() {
         try {
+            cancelAutomixBlend(restoreVolume = false)
             userRequestedPlayback = false
             activeFallbackSuffixOverride = null
             audioFocusManager.onUserPaused()
@@ -1333,16 +1382,217 @@ class PlayerManager private constructor(private val context: Context) {
                 if (actualDuration > 0L) {
                     _durationMs.value = actualDuration
                 }
-                if (_crossfadeEnabled.value && _crossfadeSeconds.value > 0 && actualDuration > 60_000L) {
+                val currentSongObj = _currentSong.value
+                if (actualDuration >= 90_000L && currentSongObj != null && !_isSleepTimerFading.value) {
                     val remainingMs = actualDuration - currentPos
-                    val crossfadeThreshold = (_crossfadeSeconds.value * 1000L).coerceIn(800L, 2_200L)
-                    if (remainingMs in 300L..crossfadeThreshold && !isFadingOut) {
-                        isFadingOut = true
-                        startFadeOut(remainingMs)
+                    val automixOverlapMs = (_appleAutomixSeconds.value.coerceIn(4, 15)) * 1000L
+                    if (_appleAutomixEnabled.value && _repeatMode.value != RepeatMode.ONE) {
+                        val armWindowMs = automixOverlapMs + 7_000L
+                        if (remainingMs in (automixOverlapMs + 400L)..armWindowMs &&
+                            automixArmedForSongId != currentSongObj.id
+                        ) {
+                            armStandbyDeckForAutomix(currentSongObj)
+                        } else if (remainingMs in 900L..automixOverlapMs &&
+                            !_isAutomixBlending.value &&
+                            automixPreparedSong != null &&
+                            standbyDeck != null
+                        ) {
+                            beginDualDeckAutomixOverlap(remainingMs, automixOverlapMs)
+                        }
+                    } else if (_crossfadeEnabled.value && _crossfadeSeconds.value > 0) {
+                        val crossfadeThreshold = (_crossfadeSeconds.value * 1000L).coerceIn(800L, 2_200L)
+                        if (remainingMs in 300L..crossfadeThreshold && !isFadingOut) {
+                            isFadingOut = true
+                            startFadeOut(remainingMs)
+                        }
                     }
                 }
                 delay(500)
             }
+        }
+    }
+
+    private fun resolveNextTrackForAutomix(): Pair<Int, Song>? {
+        val q = _queue.value
+        if (q.size <= 1) return null
+        val curIdx = _queueIndex.value.coerceIn(0, q.lastIndex)
+        val nextIdx = when {
+            _repeatMode.value == RepeatMode.ONE -> return null
+            _isShuffle.value -> getSmartNextIndex(q, curIdx)
+            curIdx + 1 < q.size -> curIdx + 1
+            _repeatMode.value == RepeatMode.ALL -> 0
+            else -> return null
+        }
+        val candidate = q.getOrNull(nextIdx) ?: return null
+        if (!candidate.isAvailable || candidate.contentUri.isBlank() || candidate.id == q[curIdx].id) return null
+        return nextIdx to candidate
+    }
+
+    private fun armStandbyDeckForAutomix(currentSong: Song) {
+        val nextTarget = resolveNextTrackForAutomix() ?: return
+        val (nextIdx, nextSong) = nextTarget
+        try {
+            val deck = standbyDeck ?: MusicPlayerInitializer.createExoPlayer(context).also { standbyDeck = it }
+            automixArmedForSongId = currentSong.id
+            automixPreparedIndex = nextIdx
+            automixPreparedSong = nextSong
+            deck.playWhenReady = false
+            deck.volume = 0f
+            deck.setMediaItem(toMediaItem(nextSong))
+            deck.prepare()
+            Log.d("PlayerManager", "Apple AutoMix armed standby track '${nextSong.title}' for overlap after '${currentSong.title}'")
+        } catch (e: Exception) {
+            Log.w("PlayerManager", "Failed to arm standby deck for AutoMix: ${e.message}")
+            automixArmedForSongId = null
+            automixPreparedSong = null
+            automixPreparedIndex = -1
+        }
+    }
+
+    private fun beginDualDeckAutomixOverlap(initialRemainingMs: Long, configuredOverlapMs: Long) {
+        val incoming = standbyDeck ?: return
+        val nextSong = automixPreparedSong ?: return
+        automixBlendJob?.cancel()
+        _isAutomixBlending.value = true
+        _automixIncomingTitle.value = nextSong.title
+
+        try {
+            val currentItemIdx = activeDeck.currentMediaItemIndex
+            if (currentItemIdx >= 0 && currentItemIdx + 1 < activeDeck.mediaItemCount) {
+                activeDeck.removeMediaItems(currentItemIdx + 1, activeDeck.mediaItemCount)
+            }
+            incoming.seekTo(0L)
+            incoming.volume = 0.05f
+            incoming.play()
+        } catch (e: Exception) {
+            Log.w("PlayerManager", "Dual-deck start failed, cancelling AutoMix blend: ${e.message}")
+            cancelAutomixBlend(restoreVolume = true)
+            return
+        }
+
+        val blendDurationMs = minOf(configuredOverlapMs, (initialRemainingMs - 250L).coerceAtLeast(1500L))
+        val blendStartWallMs = System.currentTimeMillis()
+        automixBlendJob = scope.launch {
+            while (isActive && _isAutomixBlending.value) {
+                if (!_appleAutomixEnabled.value || !userRequestedPlayback || !activeDeck.isPlaying) {
+                    cancelAutomixBlend(restoreVolume = true)
+                    return@launch
+                }
+                val elapsed = (System.currentTimeMillis() - blendStartWallMs).coerceAtLeast(0L)
+                val progress = (elapsed.toFloat() / blendDurationMs.toFloat()).coerceIn(0f, 1f)
+                val angle = progress * (Math.PI / 2.0)
+                val outgoingVol = kotlin.math.cos(angle).toFloat().coerceIn(0f, 1f)
+                val incomingVol = kotlin.math.sin(angle).toFloat().coerceIn(0.05f, 1f)
+                activeDeck.volume = outgoingVol
+                incoming.volume = incomingVol
+                if (progress >= 1.0f) {
+                    completeAutomixHandoff()
+                    return@launch
+                }
+                delay(50L)
+            }
+        }
+    }
+
+    private fun completeAutomixHandoff() {
+        val promotedDeck = standbyDeck ?: return
+        val nextSong = automixPreparedSong ?: return
+        val nextIndex = automixPreparedIndex
+        automixBlendJob?.cancel()
+        automixBlendJob = null
+        _isAutomixBlending.value = false
+        _automixIncomingTitle.value = null
+        automixArmedForSongId = null
+        automixPreparedSong = null
+        automixPreparedIndex = -1
+        isFadingOut = false
+
+        _currentSong.value?.let { recordTrackEnd(it, isNaturalEnd = true) }
+
+        val outgoingDeck = activeDeck
+        detachPrimaryDeck(outgoingDeck)
+        try {
+            outgoingDeck.volume = 1.0f
+            outgoingDeck.playWhenReady = false
+            outgoingDeck.pause()
+            outgoingDeck.stop()
+            outgoingDeck.clearMediaItems()
+        } catch (_: Throwable) {
+        }
+
+        activeDeck = promotedDeck
+        standbyDeck = outgoingDeck
+        activeDeck.volume = 1.0f
+        attachPrimaryDeck(activeDeck)
+        onActiveDeckSwapped?.invoke(outgoingDeck, activeDeck)
+
+        val q = _queue.value
+        val resolvedIndex = if (nextIndex in q.indices && q[nextIndex].id == nextSong.id) {
+            nextIndex
+        } else {
+            q.indexOfFirst { it.id == nextSong.id }.coerceAtLeast(0)
+        }
+        _queueIndex.value = resolvedIndex
+        _currentSong.value = nextSong
+        _currentPositionMs.value = activeDeck.currentPosition.coerceAtLeast(0L)
+        val deckDur = activeDeck.duration
+        _durationMs.value = if (nextSong.durationMs > 0L) nextSong.durationMs else if (deckDur > 0L && deckDur != C.TIME_UNSET) deckDur else 0L
+        recordSessionTrack(nextSong)
+        onPlaybackStartRecorded?.invoke(nextSong, currentPlaybackSource)
+        equalizerHelper.initSession(activeDeck.audioSessionId)
+        bassHapticEngine.initSession(activeDeck.audioSessionId)
+        bassHapticEngine.onPlaybackStateChanged(true, nextSong)
+        LocalStorageCacheManager.getInstance(context).cacheRecentlyPlayedSong(nextSong)
+        fetchAndAttachArtworkBitmap(nextSong)
+
+        if (_gaplessPlayback.value && q.size > 1 && resolvedIndex in q.indices) {
+            try {
+                val beforeItems = q.take(resolvedIndex).map { toMediaItem(it) }
+                val afterItems = q.drop(resolvedIndex + 1).map { toMediaItem(it) }
+                if (beforeItems.isNotEmpty()) {
+                    activeDeck.addMediaItems(0, beforeItems)
+                }
+                if (afterItems.isNotEmpty()) {
+                    activeDeck.addMediaItems(afterItems)
+                }
+            } catch (e: Exception) {
+                Log.w("PlayerManager", "Post-AutoMix queue sync skipped: ${e.message}")
+            }
+        }
+
+        if (_smartAutoplayEnabled.value && _repeatMode.value == RepeatMode.OFF && resolvedIndex >= q.size - 2) {
+            triggerSmartAutoplay(q, advanceImmediately = false)
+        }
+    }
+
+    internal fun cancelAutomixBlend(restoreVolume: Boolean = true) {
+        automixBlendJob?.cancel()
+        automixBlendJob = null
+        _isAutomixBlending.value = false
+        _automixIncomingTitle.value = null
+        automixArmedForSongId = null
+        automixPreparedSong = null
+        automixPreparedIndex = -1
+        standbyDeck?.let { deck ->
+            try {
+                deck.playWhenReady = false
+                deck.pause()
+                deck.stop()
+                deck.clearMediaItems()
+                deck.volume = 1.0f
+            } catch (_: Throwable) {
+            }
+        }
+        if (restoreVolume && !_isSleepTimerFading.value && !isFadingOut) {
+            activeDeck.volume = 1.0f
+        }
+    }
+
+    fun setAppleAutomix(enabled: Boolean, seconds: Int = _appleAutomixSeconds.value) {
+        _appleAutomixEnabled.value = enabled
+        _appleAutomixSeconds.value = seconds.coerceIn(4, 15)
+        if (!enabled) {
+            cancelAutomixBlend(restoreVolume = true)
         }
     }
 
@@ -1415,10 +1665,14 @@ class PlayerManager private constructor(private val context: Context) {
 
     fun release() {
         stopProgressTracking()
+        cancelAutomixBlend(restoreVolume = false)
         sleepTimerJob?.cancel()
         bassHapticEngine.release()
         equalizerHelper.release()
-        exoPlayer.release()
+        detachPrimaryDeck(activeDeck)
+        activeDeck.release()
+        standbyDeck?.release()
+        standbyDeck = null
     }
 
     companion object {

@@ -2,6 +2,10 @@ package com.example.ui.screens.search
 
 import com.example.core.recommendation.SmartRecommendationEngine
 import com.example.core.recommendation.RecommendationFilter
+import com.example.core.search.ElasticVectorHit
+import com.example.core.search.ElasticVectorSearchResponse
+import com.example.core.search.SearchMatchKind
+import com.example.core.search.SwarixElasticVectorSearchEngine
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -115,7 +119,7 @@ fun SearchScreen(
     var selectedFilter by remember { mutableStateOf("All") }
     var showVoiceDialog by remember { mutableStateOf(false) }
     var voiceSearchResult by remember { mutableStateOf<VoiceSearchResult?>(null) }
-    val filterTabs = listOf("All", "Songs", "Artists", "Albums", "Playlists")
+    val filterTabs = listOf("All", "Vector", "Lyrics", "Fuzzy", "Songs", "Artists", "Albums", "Playlists")
 
     val moodCategories = remember {
         listOf(
@@ -262,6 +266,33 @@ fun SearchScreen(
         }
     }
 
+    val elasticResponse by produceState<ElasticVectorSearchResponse?>(
+        initialValue = null,
+        searchQuery,
+        onlineResults,
+        allSongs
+    ) {
+        value = if (searchQuery.isBlank()) {
+            null
+        } else {
+            delay(140L)
+            withContext(Dispatchers.Default) {
+                val pool = (onlineResults + allSongs).distinctBy { it.id }
+                SwarixElasticVectorSearchEngine.search(searchQuery, pool, limit = 100)
+            }
+        }
+    }
+
+    val hitMetadataBySongId = remember(elasticResponse) {
+        val map = LinkedHashMap<String, ElasticVectorHit>()
+        elasticResponse?.let { resp ->
+            (resp.primaryHits + resp.lyricHits + resp.fuzzyHits + resp.relatedVectorSongs).forEach { hit ->
+                map.putIfAbsent(hit.song.id, hit)
+            }
+        }
+        map
+    }
+
     val rankedMatches by produceState(
         initialValue = emptyList<com.example.core.search.ScoredSearchResult>(),
         searchQuery,
@@ -283,6 +314,7 @@ fun SearchScreen(
         initialValue = emptyList<Song>(),
         voiceSearchResult,
         selectedFilter,
+        elasticResponse,
         rankedMatches,
         onlineResults,
         filteredSongs
@@ -292,34 +324,54 @@ fun SearchScreen(
             voice.matchedSongs
         } else {
             withContext(Dispatchers.Default) {
-                val matchedArtist = com.example.core.catalog.ArtistCatalogRegistry.findExactOrCloseArtist(searchQuery)
-                val baseList = if (matchedArtist != null && onlineResults.isNotEmpty() && (selectedFilter == "All" || selectedFilter == "Songs" || selectedFilter == "Artists")) {
-                    // For a recognized singer query, keep artist-credited songs first cleanly so title-spam doesn't hide real tracks
-                    val artistNameLower = matchedArtist.name.lowercase()
-                    val onlineFirst = onlineResults.filter { it.artist.lowercase().contains(artistNameLower) }
-                    val localFirst = filteredSongs.filter { it.artist.lowercase().contains(artistNameLower) }
-                    (onlineFirst + localFirst + onlineResults + rankedMatches.map { it.song } + filteredSongs).distinctBy { it.id }
-                } else if (rankedMatches.isNotEmpty()) {
-                    val ranked = rankedMatches.map { it.song }
-                    // Preserve EVERY JioSaavn online match (movies, classics, alternate spellings) after ranked top hits
-                    if (selectedFilter == "All" || selectedFilter == "Songs") {
-                        (ranked + onlineResults + filteredSongs).distinctBy { it.id }
-                    } else {
-                        val q = searchQuery.trim().lowercase()
-                        ranked.filter {
-                            when (selectedFilter) {
-                                "Artists" -> it.artist.lowercase().contains(q)
-                                "Albums" -> it.album.lowercase().contains(q)
-                                else -> true
-                            }
-                        }.ifEmpty { ranked }
+                val elastic = elasticResponse
+                when (selectedFilter) {
+                    "Vector" -> {
+                        val rel = elastic?.relatedVectorSongs.orEmpty().map { it.song }
+                        val sem = elastic?.primaryHits.orEmpty()
+                            .filter { it.vectorScore >= 0.20f }
+                            .sortedByDescending { it.vectorScore }
+                            .map { it.song }
+                        (rel + sem + (elastic?.primaryHits.orEmpty().map { it.song })).distinctBy { it.id }
                     }
-                } else if (onlineResults.isNotEmpty()) {
-                    (onlineResults + filteredSongs).distinctBy { it.id }
-                } else {
-                    filteredSongs
+                    "Lyrics" -> {
+                        elastic?.lyricHits.orEmpty().map { it.song }.distinctBy { it.id }
+                    }
+                    "Fuzzy" -> {
+                        val fuz = elastic?.fuzzyHits.orEmpty().map { it.song }
+                        val pri = elastic?.primaryHits.orEmpty().map { it.song }
+                        (fuz + pri).distinctBy { it.id }
+                    }
+                    else -> {
+                        val matchedArtist = com.example.core.catalog.ArtistCatalogRegistry.findExactOrCloseArtist(searchQuery)
+                        val elasticPrimary = elastic?.primaryHits.orEmpty().map { it.song }
+                        val ranked = rankedMatches.map { it.song }
+                        if (matchedArtist != null && onlineResults.isNotEmpty() && (selectedFilter == "All" || selectedFilter == "Songs" || selectedFilter == "Artists")) {
+                            val artistNameLower = matchedArtist.name.lowercase()
+                            val onlineFirst = onlineResults.filter { it.artist.lowercase().contains(artistNameLower) }
+                            val localFirst = filteredSongs.filter { it.artist.lowercase().contains(artistNameLower) }
+                            (onlineFirst + localFirst + elasticPrimary + onlineResults + ranked + filteredSongs).distinctBy { it.id }
+                        } else if (elasticPrimary.isNotEmpty() || ranked.isNotEmpty()) {
+                            if (selectedFilter == "All" || selectedFilter == "Songs") {
+                                (elasticPrimary + ranked + onlineResults + filteredSongs).distinctBy { it.id }
+                            } else {
+                                val q = searchQuery.trim().lowercase()
+                                val combined = (elasticPrimary + ranked).distinctBy { it.id }
+                                combined.filter {
+                                    when (selectedFilter) {
+                                        "Artists" -> it.artist.lowercase().contains(q)
+                                        "Albums" -> it.album.lowercase().contains(q)
+                                        else -> true
+                                    }
+                                }.ifEmpty { combined }
+                            }
+                        } else if (onlineResults.isNotEmpty()) {
+                            (onlineResults + filteredSongs).distinctBy { it.id }
+                        } else {
+                            filteredSongs
+                        }
+                    }
                 }
-                baseList
             }
         }
     }
@@ -857,9 +909,49 @@ fun SearchScreen(
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Text(
-                            text = "Searching online music library...",
+                            text = "Searching Bollywood, Haryanvi & Global catalog...",
                             style = MaterialTheme.typography.bodyMedium.copy(color = colors.secondaryText)
                         )
+                    }
+                }
+            }
+
+            // Elasticsearch "Did you mean?" Spell-Correction Pill
+            val corrected = elasticResponse?.correctedQuery
+            if (!corrected.isNullOrBlank() && !corrected.equals(searchQuery.trim(), ignoreCase = true)) {
+                item {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 6.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable {
+                                searchQuery = corrected
+                                onSearch(corrected)
+                            }
+                            .testTag("search_did_you_mean"),
+                        color = colors.primaryAccent.copy(alpha = 0.14f),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, colors.primaryAccent.copy(alpha = 0.45f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Did you mean: \"$corrected\"",
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    color = colors.primaryAccent,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            )
+                            Text(
+                                text = "Tap to apply",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = colors.secondaryText
+                                )
+                            )
+                        }
                     }
                 }
             }
@@ -1158,12 +1250,142 @@ fun SearchScreen(
                 }
             } else {
                 items(displaySongs, key = { "search_${it.id}" }) { song ->
-                    SongRowItem(
-                        song = song,
-                        isPlaying = song.id == currentPlayingSong?.id && isPlaying,
-                        onSongClick = { onSongClick(song, emptyList()) },
-                        onFavoriteToggle = { onFavoriteToggle(song) }
-                    )
+                    val hitInfo = hitMetadataBySongId[song.id]
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        SongRowItem(
+                            song = song,
+                            isPlaying = song.id == currentPlayingSong?.id && isPlaying,
+                            onSongClick = { onSongClick(song, displaySongs) },
+                            onFavoriteToggle = { onFavoriteToggle(song) }
+                        )
+                        if (hitInfo != null && (
+                                hitInfo.matchKind == SearchMatchKind.LYRICS ||
+                                hitInfo.matchKind == SearchMatchKind.FUZZY_TYPO ||
+                                hitInfo.matchKind == SearchMatchKind.PHONETIC ||
+                                hitInfo.matchKind == SearchMatchKind.VECTOR_SEMANTIC ||
+                                !hitInfo.matchedSnippet.isNullOrBlank()
+                            )
+                        ) {
+                            val labelText = hitInfo.matchedSnippet?.takeIf { it.isNotBlank() }?.let { snip ->
+                                "${hitInfo.matchKind.badgeLabel}: \"$snip\""
+                            } ?: hitInfo.matchKind.badgeLabel
+                            Text(
+                                text = labelText,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = colors.primaryAccent,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(start = 76.dp, end = 16.dp, bottom = 6.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Vector Search: Related & Sonic Similar Tracks
+                val vectorRelated = elasticResponse?.relatedVectorSongs.orEmpty()
+                if (vectorRelated.isNotEmpty() && selectedFilter != "Vector" && selectedFilter != "Lyrics") {
+                    item {
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AutoAwesome,
+                                contentDescription = null,
+                                tint = colors.primaryAccent,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "Related & Vector Similar Songs",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    color = colors.primaryText
+                                )
+                            )
+                        }
+                    }
+
+                    item {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            items(vectorRelated.take(12), key = { "vec_rel_${it.song.id}" }) { hit ->
+                                Surface(
+                                    modifier = Modifier
+                                        .width(138.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            val queue = vectorRelated.map { it.song }
+                                            onSongClick(hit.song, queue)
+                                        }
+                                        .testTag("vector_related_${hit.song.id}"),
+                                    color = colors.elevatedSurface
+                                ) {
+                                    Column(modifier = Modifier.padding(8.dp)) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(122.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(colors.surface)
+                                        ) {
+                                            AsyncImage(
+                                                model = hit.song.artworkUri,
+                                                contentDescription = hit.song.title,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                            Surface(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .padding(6.dp),
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = Color.Black.copy(alpha = 0.72f)
+                                            ) {
+                                                Text(
+                                                    text = "${(hit.vectorScore * 100).toInt()}%",
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        color = Color(0xFF1ED760),
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = 10.sp
+                                                    ),
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        Text(
+                                            text = hit.song.title,
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                color = colors.primaryText,
+                                                fontSize = 12.sp
+                                            ),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = hit.song.artist,
+                                            style = MaterialTheme.typography.bodySmall.copy(
+                                                color = colors.secondaryText,
+                                                fontSize = 11.sp
+                                            ),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(12.dp))
+                    }
                 }
             }
         } else {

@@ -91,7 +91,11 @@ fun CrossfadeSettingsScreen(
     onGaplessToggle: (Boolean) -> Unit,
     onPreviewCrossfade: (Int) -> Unit,
     onBackClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    appleAutomixEnabled: Boolean = true,
+    appleAutomixSeconds: Int = 10,
+    onAppleAutomixToggle: (Boolean) -> Unit = {},
+    onAppleAutomixSecondsChange: (Int) -> Unit = {}
 ) {
     val colors = LocalSwarixColors.current
     val scope = rememberCoroutineScope()
@@ -159,6 +163,111 @@ fun CrossfadeSettingsScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            // Apple Music AutoMix Dual-Deck Song Overlap Card
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = colors.elevatedSurface)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp, vertical = 16.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (appleAutomixEnabled) colors.primaryAccent.copy(alpha = 0.22f)
+                                            else colors.divider.copy(alpha = 0.4f)
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.GraphicEq,
+                                        contentDescription = null,
+                                        tint = if (appleAutomixEnabled) colors.primaryAccent else colors.mutedText,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(14.dp))
+                                Column {
+                                    Text(
+                                        text = "Apple Music AutoMix",
+                                        style = MaterialTheme.typography.titleMedium.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            color = colors.primaryText
+                                        )
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = if (appleAutomixEnabled)
+                                            "Dual-deck overlap ${appleAutomixSeconds}s before track ends"
+                                        else
+                                            "Off (Tracks finish completely before next song)",
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            color = if (appleAutomixEnabled) colors.primaryAccent else colors.secondaryText
+                                        )
+                                    )
+                                }
+                            }
+                            Switch(
+                                checked = appleAutomixEnabled,
+                                onCheckedChange = onAppleAutomixToggle,
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = colors.mainBackground,
+                                    checkedTrackColor = colors.primaryAccent,
+                                    uncheckedThumbColor = colors.mutedText,
+                                    uncheckedTrackColor = colors.surface
+                                ),
+                                modifier = Modifier.testTag("automix_master_switch")
+                            )
+                        }
+
+                        if (appleAutomixEnabled) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Text(
+                                text = "Mix-in Timing (e.g. 2:${60 - appleAutomixSeconds} on a 3:00 track)",
+                                style = MaterialTheme.typography.labelMedium.copy(color = colors.secondaryText)
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                listOf(5, 8, 10, 12, 15).forEach { sec ->
+                                    val selected = appleAutomixSeconds == sec
+                                    FilterChip(
+                                        selected = selected,
+                                        onClick = { onAppleAutomixSecondsChange(sec) },
+                                        label = { Text("${sec}s Overlap") },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = colors.primaryAccent.copy(alpha = 0.2f),
+                                            selectedLabelColor = colors.primaryAccent,
+                                            containerColor = colors.surface,
+                                            labelColor = colors.primaryText
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // Master Switch Card
             item {
                 Card(
