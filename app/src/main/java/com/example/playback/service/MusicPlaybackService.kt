@@ -103,11 +103,11 @@ class MusicPlaybackService : MediaSessionService() {
                     if (keyEvent != null && keyEvent.action == KeyEvent.ACTION_DOWN) {
                         when (keyEvent.keyCode) {
                             KeyEvent.KEYCODE_MEDIA_PLAY -> {
-                                playerManager.exoPlayer.play()
+                                playerManager.resumePlayback()
                                 return true
                             }
                             KeyEvent.KEYCODE_MEDIA_PAUSE -> {
-                                playerManager.exoPlayer.pause()
+                                playerManager.pausePlayback()
                                 return true
                             }
                             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK -> {
@@ -128,7 +128,25 @@ class MusicPlaybackService : MediaSessionService() {
                 }
             }
 
-            mediaSession = MediaSession.Builder(this, playerManager.exoPlayer)
+            val sessionPlayer = object : androidx.media3.common.ForwardingPlayer(playerManager.exoPlayer) {
+                override fun play() {
+                    playerManager.resumePlayback()
+                }
+
+                override fun pause() {
+                    playerManager.pausePlayback()
+                }
+
+                override fun setPlayWhenReady(playWhenReady: Boolean) {
+                    if (playWhenReady) {
+                        playerManager.resumePlayback()
+                    } else {
+                        playerManager.pausePlayback()
+                    }
+                }
+            }
+
+            mediaSession = MediaSession.Builder(this, sessionPlayer)
                 .setSessionActivity(pendingIntent)
                 .setCallback(sessionCallback)
                 .setId("SwarixMediaSession")
@@ -186,8 +204,8 @@ class MusicPlaybackService : MediaSessionService() {
             val playerManager = PlayerManager.getInstance(this)
             when (intent?.action) {
                 ACTION_TOGGLE_PLAY_PAUSE -> playerManager.togglePlayPause()
-                ACTION_PLAY -> playerManager.exoPlayer.play()
-                ACTION_PAUSE -> playerManager.exoPlayer.pause()
+                ACTION_PLAY -> playerManager.resumePlayback()
+                ACTION_PAUSE -> playerManager.pausePlayback()
                 ACTION_NEXT -> playerManager.playNext()
                 ACTION_PREVIOUS -> playerManager.playPrevious()
                 ACTION_REFRESH_NOTIFICATION -> updateNotification()

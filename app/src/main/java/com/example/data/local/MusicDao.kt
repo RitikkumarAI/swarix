@@ -56,7 +56,7 @@ interface MusicDao {
     @Query("DELETE FROM songs WHERE contentUri LIKE '%codeskulptor%' OR id LIKE 'swarix_%'")
     suspend fun deleteDummySongs()
 
-    @Query("DELETE FROM songs WHERE contentUri LIKE '%audio-ssl.itunes.apple.com%' OR contentUri LIKE '%preview.saavncdn.com%' OR id LIKE 'itunes_%'")
+    @Query("DELETE FROM songs WHERE contentUri LIKE '%audio-ssl.itunes.apple.com%' OR contentUri LIKE '%preview.saavncdn.com%' OR contentUri LIKE '%_p.mp4%' OR id LIKE 'itunes_%' OR (isLocal = 0 AND durationMs > 0 AND durationMs < 60000)")
     suspend fun deletePreviewAndInvalidStreams()
 
     @Query("DELETE FROM songs WHERE id = :songId")

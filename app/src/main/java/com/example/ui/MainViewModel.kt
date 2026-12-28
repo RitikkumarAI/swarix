@@ -388,6 +388,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     source = source,
                     previousSongId = previousSongId
                 )
+                com.example.core.recommendation.SpotifyBaRTBanditService.recordListenOutcome(
+                    song = song,
+                    durationListenedMs = durationMs,
+                    completionPercent = completionPercent,
+                    isSkipped = isSkipped
+                )
                 refreshUserTasteProfile()
                 refreshQualityMetrics()
             }
@@ -580,6 +586,44 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         val combined = (local + online).distinctBy { it.id }
+        val dao = repository.getMusicDao()
+        val historyEntities = if (personalizationEnabled.value) dao.getRecentHistoryEntities(limit = 200) else emptyList()
+        val interactions = if (personalizationEnabled.value) dao.getRecentInteractions(limit = 300) else emptyList()
+        val feedbackEvents = if (personalizationEnabled.value) dao.getRecentRecommendationFeedback(limit = 300) else emptyList()
+        val crossRefs = dao.getAllPlaylistCrossRefs()
+        val transitions = dao.getAllRecentTransitions(300)
+        val collabScores = com.example.core.recommendation.CollaborativeFilteringService.computeCollaborativeScores(
+            pool = combined,
+            seedSong = song,
+            userProfile = profile,
+            historyEntities = historyEntities,
+            interactions = interactions,
+            playlistCrossRefs = crossRefs,
+            personalizationEnabled = personalizationEnabled.value
+        )
+        val seqScores = com.example.core.recommendation.SequentialRecommendationService.computeSequentialScores(
+            currentSong = song,
+            pool = combined,
+            transitions = transitions,
+            sessionHistory = sessionHist
+        )
+        val coOccurScores = com.example.core.recommendation.CollaborativeFilteringService.computeItemCoOccurrenceScores(
+            pool = combined,
+            seedSong = song,
+            playlistCrossRefs = crossRefs
+        )
+        val twoTowerScores = com.example.core.recommendation.SpotifyTwoTowerModel.scoreCandidatesByTwoTower(
+            candidates = combined,
+            currentSong = song,
+            sessionHistory = sessionHist,
+            userProfile = profile,
+            personalizationEnabled = personalizationEnabled.value
+        )
+        val bartSnapshot = com.example.core.recommendation.SpotifyBaRTBanditService.buildSnapshot(
+            songMap = combined.associateBy { it.id },
+            historyEntities = historyEntities,
+            feedbackEvents = feedbackEvents
+        )
         val context = com.example.core.recommendation.RecommendationContext(
             currentSong = song,
             sessionHistory = sessionHist,
@@ -591,7 +635,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             filter = filter,
             radioMode = RadioMode.SONG_RADIO,
             explicitPreferredLanguages = preferredLanguages.value,
-            personalizationEnabled = personalizationEnabled.value
+            personalizationEnabled = personalizationEnabled.value,
+            collaborativeScores = collabScores,
+            sequentialScores = seqScores,
+            playlistCoOccurrenceScores = coOccurScores,
+            twoTowerScores = twoTowerScores,
+            bartBanditSnapshot = bartSnapshot
         )
         return SmartRecommendationEngine.recommendForContext(combined, context, limit = 10)
     }
@@ -619,6 +668,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dislikeSong(song: Song) {
         _recommendedForYou.value = _recommendedForYou.value.filterNot { it.id == song.id }
+        com.example.core.recommendation.SpotifyBaRTBanditService.recordExplicitSignal(song, positive = false, magnitude = 3.0)
         viewModelScope.launch {
             val isNowDisliked = repository.toggleDislike(song)
             if (isNowDisliked) {
@@ -632,6 +682,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun recordRecommendationClicked(seedSongId: String, recommendedSong: Song, filterMode: String = "ALL") {
+        com.example.core.recommendation.SpotifyBaRTBanditService.recordExplicitSignal(recommendedSong, positive = true, magnitude = 1.0)
         viewModelScope.launch(Dispatchers.IO) {
             repository.logRecommendationFeedback(
                 seedSongId = seedSongId,
@@ -1057,6 +1108,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleFavorite(song: Song) {
         val newFav = !song.isFavorite
         playerManager.updateCurrentSongFavorite(newFav)
+        com.example.core.recommendation.SpotifyBaRTBanditService.recordExplicitSignal(song, positive = newFav, magnitude = 2.5)
         viewModelScope.launch {
             repository.toggleFavorite(song)
         }

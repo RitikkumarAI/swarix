@@ -46,13 +46,14 @@ object AntiRepetitionService {
             return CooldownFilterResult(emptyList(), RelaxationTier.EMERGENCY_STALE)
         }
 
-        // Deduplicate alternate re-uploads / mixes of the exact same song title when catalog has headroom
-        val titleDeduped = if (availableCandidates.size > minDesiredCount * 2) {
-            availableCandidates.distinctBy { s ->
-                val baseTitle = AudioSimilarityService.normalizeBaseTitle(s.title)
-                val primaryArtist = AudioSimilarityService.tokenizeArtists(s.artist).firstOrNull() ?: s.artist.lowercase().trim()
-                if (baseTitle.length >= 3) "${baseTitle}_$primaryArtist" else s.id
-            }
+        // Deduplicate alternate re-uploads / mixes of the exact same song title when enough unique tracks remain
+        val distinctTitleTracks = availableCandidates.distinctBy { s ->
+            val baseTitle = AudioSimilarityService.normalizeBaseTitle(s.title)
+            val primaryArtist = AudioSimilarityService.tokenizeArtists(s.artist).firstOrNull() ?: s.artist.lowercase().trim()
+            if (baseTitle.length >= 3) "${baseTitle}_$primaryArtist" else s.id
+        }
+        val titleDeduped = if (distinctTitleTracks.size >= minDesiredCount) {
+            distinctTitleTracks
         } else {
             availableCandidates
         }

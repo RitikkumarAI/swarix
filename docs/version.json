@@ -1,8 +1,8 @@
 {
-  "versionCode": 31,
-  "versionName": "3.10",
-  "releaseTitle": "Swarix v3.10 – Full-Length Song Playback, Instant UI & Tab Switching, Zero Crashes/ANRs",
-  "changelog": "1. Full-Length Playback Reliability: Purged truncated (<350KB) partial caches & 30s preview streams from DB/Cache/Queue, delayed background caching by 8s so ExoPlayer buffers uncontested, preserved playback position across transient IO retries and bitrate fallbacks, and fixed premature crossfade cutoff\n2. Instant UI & Zero Tab/Button Hangs: Kept visited tabs warm with zero off-screen layout overhead, scoped root Compose state flows to owning screens, offloaded library/search/NowPlaying/AI scoring to Dispatchers.Default, converted NowPlayingScreen to LazyColumn without heavy GPU blur, and replaced blocking SharedPreferences/Theme SideEffect calls\n3. Fixed Background Crashes & Resource Leaks: Replaced invalid Gemini model ID across all 8 modules with gemini-2.0-flash and stopped unthrottled startup worker retry storms",
-  "apkUrl": "https://github.com/RitikkumarAI/swarix/releases/download/v3.10/swarix.apk",
-  "releasePageUrl": "https://github.com/RitikkumarAI/swarix/releases/tag/v3.10"
+  "versionCode": 32,
+  "versionName": "3.11",
+  "releaseTitle": "Swarix v3.11 – Complete Full-Length Tracks, Zero Auto-Play After Calls/Alarms & Spotify Two-Tower + BaRT AI Engine",
+  "changelog": "1. Complete Uncut Songs from 0:00 to End: Disabled destructive default 5s crossfade volume fade-in/out that clipped intros & endings, added DataStore gapless migration, purged partial (<900KB or duration-mismatched) cache files, blocked JioSaavn preview URL fallbacks & <60s clips, enabled ExoPlayer CBR seeking, and filtered local <45s ringtones/clips\n2. Zero Auto-Play After Calls or Alarms: Fixed AudioFocusManager & MusicPlaybackService ForwardingPlayer so paused music never marks transient focus loss and never resumes automatically when a phone call ends or alarm stops\n3. Spotify-Architecture Recommendation Engine: Added decoupled 16-dim Two-Tower User/Item Embeddings (long-term taste + short-term session trajectory), BaRT Contextual Multi-Armed Bandit with 30s success/skip feedback learning, Co-Listening Peer Artist Graph, and Multi-Objective P(SAT) + P(Discovery) ranking across Autoplay, Radio & Home",
+  "apkUrl": "https://github.com/RitikkumarAI/swarix/releases/download/v3.11/swarix.apk",
+  "releasePageUrl": "https://github.com/RitikkumarAI/swarix/releases/tag/v3.11"
 }

@@ -60,8 +60,14 @@ class PlayerManager private constructor(private val context: Context) {
     val audioFocusManager = AudioFocusManager(
         context = context,
         onPause = { exoPlayer.pause() },
-        onResume = { exoPlayer.play() },
-        setVolume = { exoPlayer.volume = it }
+        onResume = {
+            if (userRequestedPlayback) {
+                exoPlayer.play()
+            }
+        },
+        setVolume = { exoPlayer.volume = it },
+        isCurrentlyPlaying = { _isPlaying.value || exoPlayer.isPlaying || exoPlayer.playWhenReady },
+        canResumeAfterLoss = { userRequestedPlayback }
     )
 
     private val _currentSong = MutableStateFlow<Song?>(null)
@@ -108,7 +114,7 @@ class PlayerManager private constructor(private val context: Context) {
 
     private var sleepTimerJob: Job? = null
 
-    private val _crossfadeEnabled = MutableStateFlow(true)
+    private val _crossfadeEnabled = MutableStateFlow(false)
     val crossfadeEnabled: StateFlow<Boolean> = _crossfadeEnabled.asStateFlow()
 
     private val _crossfadeSeconds = MutableStateFlow(5)
@@ -342,12 +348,14 @@ class PlayerManager private constructor(private val context: Context) {
                     playbackHealthManager.onPlaybackReady()
                     val actualDur = exoPlayer.duration
                     if (actualDur > 0L && actualDur != C.TIME_UNSET) {
-                        _durationMs.value = actualDur
                         val cur = _currentSong.value
-                        if (cur != null && (cur.durationMs <= 0L || kotlin.math.abs(cur.durationMs - actualDur) > 2000L)) {
-                            val updatedSong = cur.copy(durationMs = actualDur)
-                            _currentSong.value = updatedSong
-                            _queue.value = _queue.value.map { if (it.id == cur.id) updatedSong else it }
+                        if (cur == null || actualDur >= 60_000L || cur.durationMs <= 0L) {
+                            _durationMs.value = actualDur
+                            if (cur != null && (cur.durationMs <= 0L || kotlin.math.abs(cur.durationMs - actualDur) > 2000L)) {
+                                val updatedSong = cur.copy(durationMs = actualDur)
+                                _currentSong.value = updatedSong
+                                _queue.value = _queue.value.map { if (it.id == cur.id) updatedSong else it }
+                            }
                         }
                     }
                     if (!isFadingOut && !_isSleepTimerFading.value) {
@@ -397,9 +405,9 @@ class PlayerManager private constructor(private val context: Context) {
                     playbackRetryCount = 0
                     isFadingOut = false
 
-                    // If crossfade is enabled, apply fade in; otherwise ensure full volume for true gapless audio
+                    // If crossfade is explicitly enabled, apply subtle fade-in without muting the track intro
                     if (_crossfadeEnabled.value && _crossfadeSeconds.value > 0) {
-                        startFadeIn(_crossfadeSeconds.value.coerceAtMost(3))
+                        startFadeIn(_crossfadeSeconds.value.coerceAtMost(2))
                     } else {
                         exoPlayer.volume = 1.0f
                     }
@@ -796,10 +804,11 @@ class PlayerManager private constructor(private val context: Context) {
         exoPlayer.prepare()
         crossfadeJob?.cancel()
         if (_crossfadeEnabled.value && _crossfadeSeconds.value > 0) {
-            startFadeIn(_crossfadeSeconds.value.coerceAtMost(3))
+            startFadeIn(_crossfadeSeconds.value.coerceAtMost(2))
         } else {
             exoPlayer.volume = 1.0f
         }
+        audioFocusManager.onUserPlaybackStarted()
         audioFocusManager.requestAudioFocus()
         startPlaybackService()
         fetchAndAttachArtworkBitmap(song)
@@ -817,26 +826,36 @@ class PlayerManager private constructor(private val context: Context) {
     }
 
     fun togglePlayPause() {
-        if (exoPlayer.isPlaying) {
-            userRequestedPlayback = false
-            exoPlayer.pause()
+        if (exoPlayer.isPlaying || exoPlayer.playWhenReady) {
+            pausePlayback()
         } else {
-            userRequestedPlayback = true
-            consecutiveErrorCount = 0
-            playbackRetryCount = 0
-            audioFocusManager.requestAudioFocus()
-            startPlaybackService()
-            exoPlayer.volume = 1.0f
-            if (exoPlayer.playbackState == Player.STATE_IDLE && _currentSong.value != null) {
-                exoPlayer.prepare()
-            } else if (exoPlayer.playbackState == Player.STATE_ENDED) {
-                exoPlayer.seekTo(0)
-            }
-            if (_currentSong.value == null && _queue.value.isNotEmpty()) {
-                playSong(_queue.value.first())
-            } else {
-                exoPlayer.play()
-            }
+            resumePlayback()
+        }
+    }
+
+    fun pausePlayback() {
+        userRequestedPlayback = false
+        audioFocusManager.onUserPaused()
+        exoPlayer.pause()
+    }
+
+    fun resumePlayback() {
+        userRequestedPlayback = true
+        consecutiveErrorCount = 0
+        playbackRetryCount = 0
+        audioFocusManager.onUserPlaybackStarted()
+        audioFocusManager.requestAudioFocus()
+        startPlaybackService()
+        exoPlayer.volume = 1.0f
+        if (exoPlayer.playbackState == Player.STATE_IDLE && _currentSong.value != null) {
+            exoPlayer.prepare()
+        } else if (exoPlayer.playbackState == Player.STATE_ENDED) {
+            exoPlayer.seekTo(0)
+        }
+        if (_currentSong.value == null && _queue.value.isNotEmpty()) {
+            playSong(_queue.value.first())
+        } else {
+            exoPlayer.play()
         }
     }
 
@@ -1148,7 +1167,7 @@ class PlayerManager private constructor(private val context: Context) {
         try {
             userRequestedPlayback = false
             activeFallbackSuffixOverride = null
-            audioFocusManager.abandonAudioFocus()
+            audioFocusManager.onUserPaused()
             exoPlayer.pause()
             exoPlayer.stop()
             exoPlayer.clearMediaItems()
@@ -1314,10 +1333,10 @@ class PlayerManager private constructor(private val context: Context) {
                 if (actualDuration > 0L) {
                     _durationMs.value = actualDuration
                 }
-                if (_crossfadeEnabled.value && _crossfadeSeconds.value > 0 && actualDuration > 45_000L) {
+                if (_crossfadeEnabled.value && _crossfadeSeconds.value > 0 && actualDuration > 60_000L) {
                     val remainingMs = actualDuration - currentPos
-                    val crossfadeThreshold = (_crossfadeSeconds.value * 1000L).coerceAtMost(actualDuration / 4)
-                    if (remainingMs in 500L..crossfadeThreshold && !isFadingOut) {
+                    val crossfadeThreshold = (_crossfadeSeconds.value * 1000L).coerceIn(800L, 2_200L)
+                    if (remainingMs in 300L..crossfadeThreshold && !isFadingOut) {
                         isFadingOut = true
                         startFadeOut(remainingMs)
                     }
@@ -1370,13 +1389,13 @@ class PlayerManager private constructor(private val context: Context) {
     private fun startFadeIn(fadeDurationSeconds: Int) {
         crossfadeJob?.cancel()
         crossfadeJob = scope.launch {
-            val steps = 8
-            val durationMs = (fadeDurationSeconds * 1000L).coerceIn(300L, 2000L)
+            val steps = 6
+            val durationMs = (fadeDurationSeconds * 450L).coerceIn(250L, 750L)
             val stepDelay = durationMs / steps
-            exoPlayer.volume = 0.2f
+            exoPlayer.volume = 0.55f
             for (i in 1..steps) {
                 delay(stepDelay)
-                exoPlayer.volume = (0.2f + 0.8f * (i.toFloat() / steps)).coerceIn(0f, 1f)
+                exoPlayer.volume = (0.55f + 0.45f * (i.toFloat() / steps)).coerceIn(0f, 1f)
             }
             exoPlayer.volume = 1.0f
         }
@@ -1385,10 +1404,10 @@ class PlayerManager private constructor(private val context: Context) {
     private fun startFadeOut(remainingMs: Long) {
         crossfadeJob?.cancel()
         crossfadeJob = scope.launch {
-            val steps = 8
+            val steps = 6
             val stepDelay = (remainingMs / steps).coerceAtLeast(30L)
             for (i in steps downTo 1) {
-                exoPlayer.volume = (i.toFloat() / steps).coerceIn(0.05f, 1.0f)
+                exoPlayer.volume = (0.18f + 0.82f * (i.toFloat() / steps)).coerceIn(0.18f, 1.0f)
                 delay(stepDelay)
             }
         }

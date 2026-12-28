@@ -47,6 +47,7 @@ class SwarixPreferences(private val context: Context) {
         val KEY_AUTO_GENRE_EQ = booleanPreferencesKey("eq_auto_genre_enabled")
         val KEY_SOUNDSTAGE_MODE = stringPreferencesKey("soundstage_mode")
         val KEY_DSP_HEADROOM_MIGRATED_V37 = booleanPreferencesKey("dsp_headroom_migrated_v37")
+        val KEY_GAPLESS_CLEAN_MIGRATED_V311 = booleanPreferencesKey("gapless_clean_migrated_v311")
     }
 
     val userName: Flow<String> = context.dataStore.data.map { prefs ->
@@ -95,7 +96,7 @@ class SwarixPreferences(private val context: Context) {
     }
 
     val crossfadeEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
-        prefs[KEY_CROSSFADE] ?: true
+        prefs[KEY_CROSSFADE] ?: false
     }
 
     suspend fun setCrossfadeEnabled(enabled: Boolean) {
@@ -335,6 +336,10 @@ class SwarixPreferences(private val context: Context) {
                 prefs[KEY_BASS_BOOST] = 0
                 prefs[KEY_VIRTUALIZER] = 0
                 prefs[KEY_DSP_HEADROOM_MIGRATED_V37] = true
+            }
+            if (prefs[KEY_GAPLESS_CLEAN_MIGRATED_V311] != true) {
+                prefs[KEY_CROSSFADE] = false
+                prefs[KEY_GAPLESS_CLEAN_MIGRATED_V311] = true
             }
         }
     }

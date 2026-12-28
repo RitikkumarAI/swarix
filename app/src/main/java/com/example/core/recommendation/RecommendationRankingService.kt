@@ -81,12 +81,19 @@ object RecommendationRankingService {
             )
         }
 
-        // 1. Audio & Content Similarity (Weight: 25%)
-        val audioContentScore = if (baseSong != null) {
+        // 1. Audio, Content & Spotify Two-Tower Latent Similarity (Weight: 25%)
+        val twoTowerScore = context.twoTowerScores[candidate.id] ?: if (baseSong != null) {
+            val seedVec = SpotifyTwoTowerModel.encodeItemEmbedding(baseSong)
+            val candVec = SpotifyTwoTowerModel.encodeItemEmbedding(candidate)
+            SpotifyTwoTowerModel.cosineDot(seedVec, candVec)
+        } else 0.45
+
+        val baseContentSim = if (baseSong != null) {
             AudioSimilarityService.computeSimilarity(candidate, baseSong).combinedSimilarity
         } else {
-            0.5
+            twoTowerScore
         }
+        val audioContentScore = (baseContentSim * 0.58 + twoTowerScore * 0.42).coerceIn(0.0, 1.0)
 
         // 2. User Music Taste Score (Weight: 20%) - 0 when personalization disabled
         val candArtists = AudioSimilarityService.tokenizeArtists(candidate.artist)
@@ -143,18 +150,33 @@ object RecommendationRankingService {
             (seqScore * 0.50 + coOccurScore * 0.50).coerceIn(0.0, 1.0)
         }
 
-        // 6. Music Discovery Score (Weight: 5%)
+        // 6. Spotify BaRT Contextual Bandit Discovery & Exposure Score (Weight: 5%)
         val isNewArtist = candArtists.none { profile?.topArtists?.contains(it) == true } &&
             (baseSong == null || AudioSimilarityService.jaccardSimilarity(candArtists, AudioSimilarityService.tokenizeArtists(baseSong.artist)) == 0.0)
         val isUnderPlayed = candidate.playCount <= 2
-        val discoveryScore = when {
+        val baseNovelty = when {
             isNewArtist && isUnderPlayed -> 1.0
             isNewArtist -> 0.75
             isUnderPlayed -> 0.65
             else -> 0.15
         }
+        val bartExplorationWeight = (context.explorationConfig.relatedDiscoveryRatio + context.explorationConfig.newExplorationRatio)
+            .coerceIn(0.10, 0.70)
+        val bartEval = SpotifyBaRTBanditService.scoreTrack(
+            song = candidate,
+            snapshot = context.bartBanditSnapshot,
+            explorationWeight = bartExplorationWeight,
+            deterministic = context.deterministic,
+            rng = if (context.deterministic) null else kotlin.random.Random
+        )
+        val discoveryScore = (baseNovelty * 0.45 + bartEval.combinedBanditScore * 0.55).coerceIn(0.0, 1.0)
 
-        // Combine weighted normalized components on a 0..100 scale
+        // Spotify Multi-Objective P(SAT) & P(Discovery) telemetry signals
+        val pSat = (audioContentScore * 0.35 + userTasteScore * 0.30 + moodScore * 0.20 + behaviourScore * 0.15)
+            .coerceIn(0.0, 1.0)
+        val pDiscovery = (discoveryScore * 0.60 + bartEval.exploreUcbBonus * 0.40).coerceIn(0.0, 1.0)
+
+        // Combine weighted normalized components + Multi-Objective SAT synergy on a 0..100 scale
         var weightedSum = (
             (audioContentScore * w.audioAndContentSimilarity) +
                 (userTasteScore * w.userTasteProfile) +
@@ -163,7 +185,7 @@ object RecommendationRankingService {
                 (genreScore * w.genreCompatibility) +
                 (behaviourScore * w.userBehaviour) +
                 (discoveryScore * w.musicDiscovery)
-            ) * 100.0
+            ) * 100.0 + (twoTowerScore * 6.0) + (bartEval.exploitExpectation * 4.0)
 
         // Negative & Positive behavioral signals
         var penalties = 0.0
@@ -240,7 +262,9 @@ object RecommendationRankingService {
         val finalScore = (weightedSum + boosts - penalties)
 
         val reason = buildString {
-            append("audio=${(audioContentScore * 100).toInt()}%")
+            append("2T=${(twoTowerScore * 100).toInt()}%")
+            append(" SAT=${(pSat * 100).toInt()}%")
+            append(" BaRT=${(bartEval.combinedBanditScore * 100).toInt()}%")
             append(" lang=$candLang(${(languageScore * 100).toInt()}%)")
             append(" mood=${MoodRecommendationService.resolveMood(candidate).displayName}")
             if (seqScore > 0.2) append(" seq=${(seqScore * 100).toInt()}%")
@@ -261,7 +285,11 @@ object RecommendationRankingService {
                 penaltiesApplied = penalties,
                 boostsApplied = boosts,
                 finalScore = finalScore,
-                reason = reason
+                reason = reason,
+                twoTowerScore = twoTowerScore,
+                bartScore = bartEval.combinedBanditScore,
+                objectiveSat = pSat,
+                objectiveDiscovery = pDiscovery
             )
         )
     }

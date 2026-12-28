@@ -235,15 +235,49 @@ object SmartRecommendationEngine {
         val eligible = filterRes.eligibleSongs
         if (eligible.isEmpty()) return emptyList()
 
+        // Stage 1: Populate Two-Tower embeddings, Sequential trajectory, Co-Listening Bridge, and BaRT priors when omitted
+        val twoTowerMap = context.twoTowerScores.ifEmpty {
+            SpotifyTwoTowerModel.scoreCandidatesByTwoTower(
+                candidates = eligible,
+                currentSong = baseSong,
+                sessionHistory = context.sessionHistory,
+                userProfile = context.userProfile,
+                personalizationEnabled = context.personalizationEnabled
+            )
+        }
+        val collabMap = context.collaborativeScores.ifEmpty {
+            CollaborativeFilteringService.computeCoListeningBridgeScores(eligible, baseSong)
+        }
+        val seqMap = context.sequentialScores.ifEmpty {
+            SequentialRecommendationService.computeSequentialScores(
+                currentSong = baseSong,
+                pool = eligible,
+                transitions = emptyList(),
+                sessionHistory = context.sessionHistory
+            )
+        }
+        val bartSnapshot = context.bartBanditSnapshot ?: SpotifyBaRTBanditService.buildSnapshot(
+            songMap = (eligible + listOfNotNull(baseSong)).associateBy { it.id }
+        )
+
+        val effectiveDeterministic = deterministic || context.deterministic
+        val enrichedContext = context.copy(
+            twoTowerScores = twoTowerMap,
+            collaborativeScores = collabMap,
+            sequentialScores = seqMap,
+            bartBanditSnapshot = bartSnapshot,
+            deterministic = effectiveDeterministic
+        )
+
         val scored = eligible.map { candidate ->
-            RecommendationRankingService.scoreCandidate(candidate, baseSong, context)
+            RecommendationRankingService.scoreCandidate(candidate, baseSong, enrichedContext)
         }
 
         val diverse = DiversityOptimizationService.selectDiverseBatch(
             scoredCandidates = scored,
-            context = context,
+            context = enrichedContext,
             limit = limit,
-            randomSeed = if (deterministic) 42L else null
+            randomSeed = if (effectiveDeterministic) 42L else null
         ).map { it.song }
 
         if (diverse.isNotEmpty()) return diverse

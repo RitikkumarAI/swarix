@@ -77,8 +77,23 @@ object AutoplayService {
 
             val historyEntities = if (personalizationEnabled) musicDao.getRecentHistoryEntities(200) else emptyList()
             val interactions = if (personalizationEnabled) musicDao.getRecentInteractions(limit = 300) else emptyList()
+            val feedbackEvents = if (personalizationEnabled) musicDao.getRecentRecommendationFeedback(limit = 300) else emptyList()
             val crossRefs = musicDao.getAllPlaylistCrossRefs()
             val transitions = musicDao.getAllRecentTransitions(limit = 300)
+            val songMap = combinedPool.associateBy { it.id }
+
+            val twoTowerScores = SpotifyTwoTowerModel.scoreCandidatesByTwoTower(
+                candidates = combinedPool,
+                currentSong = lastSong,
+                sessionHistory = sessionHistory,
+                userProfile = userProfile,
+                personalizationEnabled = personalizationEnabled
+            )
+            val bartSnapshot = SpotifyBaRTBanditService.buildSnapshot(
+                songMap = songMap,
+                historyEntities = historyEntities,
+                feedbackEvents = feedbackEvents
+            )
 
             val collabScores = CollaborativeFilteringService.computeCollaborativeScores(
                 pool = combinedPool,
@@ -125,7 +140,9 @@ object AutoplayService {
                 ),
                 collaborativeScores = collabScores,
                 sequentialScores = seqScores,
-                playlistCoOccurrenceScores = coOccurScores
+                playlistCoOccurrenceScores = coOccurScores,
+                twoTowerScores = twoTowerScores,
+                bartBanditSnapshot = bartSnapshot
             )
 
             val ranked = SmartRecommendationEngine.recommendForContext(combinedPool, context, limit)

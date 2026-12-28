@@ -11,6 +11,7 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.extractor.DefaultExtractorsFactory
 
 /**
  * Helper class that verifies and constructs properly configured Media3 ExoPlayer instances.
@@ -72,7 +73,9 @@ object MusicPlayerInitializer {
             .setDefaultRequestProperties(mapOf("Connection" to "keep-alive"))
 
         val dataSourceFactory = DefaultDataSource.Factory(context.applicationContext, httpDataSourceFactory)
-        val mediaSourceFactory = DefaultMediaSourceFactory(context.applicationContext)
+        val extractorsFactory = DefaultExtractorsFactory()
+            .setConstantBitrateSeekingEnabled(true)
+        val mediaSourceFactory = DefaultMediaSourceFactory(context.applicationContext, extractorsFactory)
             .setDataSourceFactory(dataSourceFactory)
 
         val player = ExoPlayer.Builder(context.applicationContext, renderersFactory)

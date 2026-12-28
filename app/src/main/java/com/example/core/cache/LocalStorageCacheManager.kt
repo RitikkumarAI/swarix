@@ -143,7 +143,7 @@ class LocalStorageCacheManager private constructor(private val context: Context)
                             val record = CachedSongRecord.fromJson(jsonArray.getJSONObject(i))
                             val file = File(record.localPath)
                             val size = if (file.exists()) file.length() else 0L
-                            val isTruncatedOnline = !record.songId.startsWith("local_") && size < MIN_VALID_AUDIO_CACHE_BYTES
+                            val isTruncatedOnline = size < minValidBytesForTrack(record.songId, record.durationMs)
                             if (file.exists() && size > 0L && !isTruncatedOnline) {
                                 recordsMap[record.songId] = record.copy(fileSizeBytes = size)
                             } else if (isTruncatedOnline && file.exists()) {
@@ -193,7 +193,7 @@ class LocalStorageCacheManager private constructor(private val context: Context)
      */
     fun isSongCached(songId: String): Boolean {
         val record = _cachedRecords.value[songId] ?: return false
-        val minRequired = if (songId.startsWith("local_")) 1L else MIN_VALID_AUDIO_CACHE_BYTES
+        val minRequired = minValidBytesForTrack(songId, record.durationMs)
         return record.localPath.isNotBlank() && record.fileSizeBytes >= minRequired
     }
 
@@ -203,7 +203,7 @@ class LocalStorageCacheManager private constructor(private val context: Context)
      */
     fun getCachedFileUri(songId: String): Uri? {
         val record = _cachedRecords.value[songId] ?: return null
-        val minRequired = if (songId.startsWith("local_")) 1L else MIN_VALID_AUDIO_CACHE_BYTES
+        val minRequired = minValidBytesForTrack(songId, record.durationMs)
         return if (record.localPath.isNotBlank() && record.fileSizeBytes >= minRequired) {
             Uri.fromFile(File(record.localPath))
         } else {
@@ -370,11 +370,9 @@ class LocalStorageCacheManager private constructor(private val context: Context)
                                 }
                             }
                             val actualBytes = tempFile.length()
-                            val minRequired = if (!song.isLocal && (song.durationMs == 0L || song.durationMs >= 45_000L)) {
-                                MIN_VALID_AUDIO_CACHE_BYTES
-                            } else 1L
+                            val minRequired = minValidBytesForTrack(song.id, song.durationMs)
                             if ((expectedBytes > 0L && actualBytes < expectedBytes) || actualBytes < minRequired) {
-                                Log.w(TAG, "Discarding incomplete/preview cache for ${song.title}: $actualBytes / $expectedBytes bytes")
+                                Log.w(TAG, "Discarding incomplete/preview cache for ${song.title}: $actualBytes / $expectedBytes bytes (min=$minRequired)")
                                 tempFile.delete()
                                 return@withContext
                             }
@@ -481,7 +479,16 @@ class LocalStorageCacheManager private constructor(private val context: Context)
 
     companion object {
         private const val TAG = "LocalStorageCacheMgr"
-        private const val MIN_VALID_AUDIO_CACHE_BYTES = 350_000L
+        internal const val MIN_VALID_AUDIO_CACHE_BYTES = 900_000L
+
+        internal fun minValidBytesForTrack(songId: String, durationMs: Long): Long {
+            if (songId.startsWith("local_")) return 1L
+            if (durationMs >= 60_000L) {
+                val durationMin = (durationMs / 1000L) * 7_500L
+                return maxOf(MIN_VALID_AUDIO_CACHE_BYTES, durationMin)
+            }
+            return MIN_VALID_AUDIO_CACHE_BYTES
+        }
 
         @Volatile
         private var INSTANCE: LocalStorageCacheManager? = null

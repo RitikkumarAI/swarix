@@ -120,12 +120,16 @@ object CollaborativeFilteringService {
         // Blend with similar user / cohort similarity weighting (prioritizing user taste over popularity)
         val userSimilarity = computeSimilarCohortPreference(pool, localRow, userSongMatrix)
 
+        // Blend with Spotify-style Co-Listening Artist Bridge Graph
+        val bridgeScores = computeCoListeningBridgeScores(pool, seedSong)
+
         val result = mutableMapOf<String, Double>()
         for (song in pool) {
             val mf = mfScores[song.id] ?: 0.0
             val co = coOccurrence[song.id] ?: 0.0
             val sim = userSimilarity[song.id] ?: 0.0
-            val blended = (mf * 0.45 + sim * 0.35 + co * 0.20).coerceIn(0.0, 1.0)
+            val bridge = bridgeScores[song.id] ?: 0.0
+            val blended = (mf * 0.40 + sim * 0.30 + co * 0.15 + bridge * 0.15).coerceIn(0.0, 1.0)
             result[song.id] = blended
         }
         return result
@@ -253,6 +257,32 @@ object CollaborativeFilteringService {
             }
         }
         return scores
+    }
+
+    /**
+     * Spotify-style Music-Graph Artist Co-Listening Bridge scores [0.0 .. 1.0].
+     * Surfaces tracks by peer artists co-listened with [seedSong] in the same cluster
+     * even when the local user hasn't accumulated extensive playlist co-occurrences yet.
+     */
+    fun computeCoListeningBridgeScores(
+        pool: List<Song>,
+        seedSong: Song?
+    ): Map<String, Double> {
+        if (seedSong == null || pool.isEmpty()) return emptyMap()
+        val neighbors = SpotifyTwoTowerModel.getCoListeningNeighbors(seedSong.artist)
+            .map { it.lowercase().trim() }
+            .toSet()
+        if (neighbors.isEmpty()) return emptyMap()
+
+        val result = mutableMapOf<String, Double>()
+        for (song in pool) {
+            if (song.id == seedSong.id) continue
+            val candArtists = AudioSimilarityService.tokenizeArtists(song.artist)
+            if (candArtists.any { a -> neighbors.any { n -> a.contains(n) || n.contains(a) } }) {
+                result[song.id] = 0.85
+            }
+        }
+        return result
     }
 
     private fun sparseCosineSimilarity(a: Map<String, Double>, b: Map<String, Double>): Double {

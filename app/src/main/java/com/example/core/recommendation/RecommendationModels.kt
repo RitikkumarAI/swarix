@@ -209,7 +209,10 @@ data class RecommendationContext(
     val cooldownConfig: CooldownConfig = CooldownConfig(),
     val collaborativeScores: Map<String, Double> = emptyMap(),
     val sequentialScores: Map<String, Double> = emptyMap(),
-    val playlistCoOccurrenceScores: Map<String, Double> = emptyMap()
+    val playlistCoOccurrenceScores: Map<String, Double> = emptyMap(),
+    val twoTowerScores: Map<String, Double> = emptyMap(),
+    val bartBanditSnapshot: SpotifyBaRTBanditService.BaRTSnapshot? = null,
+    val deterministic: Boolean = false
 )
 
 data class ScoreBreakdown(
@@ -223,7 +226,11 @@ data class ScoreBreakdown(
     val penaltiesApplied: Double,
     val boostsApplied: Double,
     val finalScore: Double,
-    val reason: String
+    val reason: String,
+    val twoTowerScore: Double = 0.0,
+    val bartScore: Double = 0.0,
+    val objectiveSat: Double = 0.0,
+    val objectiveDiscovery: Double = 0.0
 )
 
 data class ScoredRecommendation(

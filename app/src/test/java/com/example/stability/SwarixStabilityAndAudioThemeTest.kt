@@ -275,13 +275,13 @@ class SwarixStabilityAndAudioThemeTest {
     }
 
     @Test
-    fun `truncated online cache under 350KB is purged and preview streams are blocked`(): Unit = runBlocking {
+    fun `truncated online cache under 900KB or mismatching duration is purged and preview streams are blocked`(): Unit = runBlocking {
         val cacheDir = java.io.File(context.filesDir, "swarix_audio_cache").apply { mkdirs() }
         val truncatedOnlineFile = java.io.File(cacheDir, "saavn_truncated_poison.m4a").apply {
-            writeBytes(ByteArray(120_000))
+            writeBytes(ByteArray(450_000))
         }
         val validOnlineFile = java.io.File(cacheDir, "saavn_valid_full.m4a").apply {
-            writeBytes(ByteArray(400_000))
+            writeBytes(ByteArray(1_200_000))
         }
         val validLocalFile = java.io.File(cacheDir, "local_short_ring.m4a").apply {
             writeBytes(ByteArray(50_000))
@@ -290,15 +290,18 @@ class SwarixStabilityAndAudioThemeTest {
         val cacheManager = com.example.core.cache.LocalStorageCacheManager.getInstance(context)
         cacheManager.verifyCacheIntegrityNow()
 
-        assertFalse("Truncated <350KB online file must be deleted", truncatedOnlineFile.exists())
+        assertFalse("Truncated <900KB online file must be deleted", truncatedOnlineFile.exists())
         assertFalse("Truncated online track must not report cached", cacheManager.isSongCached("saavn_truncated_poison"))
         assertNull("Truncated online track must not resolve a cache URI", cacheManager.getCachedFileUri("saavn_truncated_poison"))
 
-        assertTrue("Valid >=350KB online track must be kept", validOnlineFile.exists())
+        assertTrue("Valid >=900KB online track must be kept", validOnlineFile.exists())
         assertTrue("Valid online track must report cached", cacheManager.isSongCached("saavn_valid_full"))
-        assertTrue("Local file under 350KB must remain cached", validLocalFile.exists())
+        assertTrue("Local file under 900KB must remain cached", validLocalFile.exists())
+        assertEquals(1_500_000L, com.example.core.cache.LocalStorageCacheManager.minValidBytesForTrack("saavn_long", 200_000L))
 
         val playerManager = PlayerManager.getInstance(context)
+        assertFalse("Default crossfade must be disabled so track intro & outro are never cut off", playerManager.crossfadeEnabled.value)
+
         val applePreview = Song(
             id = "apple_prev_1",
             title = "Preview Clip",
@@ -330,5 +333,93 @@ class SwarixStabilityAndAudioThemeTest {
         validLocalFile.delete()
         cacheManager.verifyCacheIntegrityNow()
         Unit
+    }
+
+    @Test
+    fun `paused music never auto-resumes after phone call or alarm ends`() {
+        var playing = false
+        var userRequested = false
+        var pauseCalls = 0
+        var resumeCalls = 0
+
+        val focusManager = com.example.playback.AudioFocusManager(
+            context = context,
+            onPause = {
+                pauseCalls++
+                playing = false
+            },
+            onResume = {
+                resumeCalls++
+                playing = true
+            },
+            setVolume = {},
+            isCurrentlyPlaying = { playing },
+            canResumeAfterLoss = { userRequested }
+        )
+
+        // Case 1: Music is ALREADY PAUSED when a phone call or alarm fires and then stops
+        focusManager.onUserPaused()
+        focusManager.handleFocusChangeForTest(android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        focusManager.handleFocusChangeForTest(android.media.AudioManager.AUDIOFOCUS_GAIN)
+        assertEquals("Paused app must never auto-resume after call or alarm", 0, resumeCalls)
+
+        // Case 2: Music IS actively playing when call starts, then user hangs up -> resumes once
+        userRequested = true
+        playing = true
+        focusManager.onUserPlaybackStarted()
+        focusManager.handleFocusChangeForTest(android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        assertFalse("Playback must pause during call", playing)
+        focusManager.handleFocusChangeForTest(android.media.AudioManager.AUDIOFOCUS_GAIN)
+        assertEquals("Active playback should resume once after call ends", 1, resumeCalls)
+        assertTrue(playing)
+
+        // Case 3: Music was playing -> call arrived -> user explicitly paused -> call ends -> must stay paused!
+        focusManager.handleFocusChangeForTest(android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        userRequested = false
+        focusManager.onUserPaused()
+        focusManager.handleFocusChangeForTest(android.media.AudioManager.AUDIOFOCUS_GAIN)
+        assertEquals("Explicit pause during call must block auto-resume", 1, resumeCalls)
+    }
+
+    @Test
+    fun `spotify two-tower retrieval and BaRT contextual bandit learn from 30s listen and skip signals`() {
+        com.example.core.recommendation.SpotifyBaRTBanditService.resetLiveStatsForTest()
+        val seed = Song(
+            id = "s_arijit_1", title = "Tum Hi Ho", artist = "Arijit Singh", album = "Aashiqui 2",
+            durationMs = 260_000L, contentUri = "https://aac.saavncdn.com/a/1_320.mp4",
+            genre = "Bollywood Romantic", mood = "Romantic", language = "Hindi"
+        )
+        val coListenedPeer = Song(
+            id = "s_atif_1", title = "Jeene Laga Hoon", artist = "Atif Aslam", album = "Ramaiya Vastavaiya",
+            durationMs = 235_000L, contentUri = "https://aac.saavncdn.com/a/2_320.mp4",
+            genre = "Bollywood Romantic", mood = "Romantic", language = "Hindi"
+        )
+        val clashHardRap = Song(
+            id = "s_clash_1", title = "Hard Party Beat", artist = "Masoom Sharma", album = "DJ",
+            durationMs = 170_000L, contentUri = "https://aac.saavncdn.com/a/3_320.mp4",
+            genre = "Haryanvi", mood = "Party", language = "Haryanvi"
+        )
+
+        val seedEmb = com.example.core.recommendation.SpotifyTwoTowerModel.encodeItemEmbedding(seed)
+        val peerEmb = com.example.core.recommendation.SpotifyTwoTowerModel.encodeItemEmbedding(coListenedPeer)
+        val clashEmb = com.example.core.recommendation.SpotifyTwoTowerModel.encodeItemEmbedding(clashHardRap)
+        assertEquals(16, seedEmb.size)
+        val simPeer = com.example.core.recommendation.SpotifyTwoTowerModel.cosineDot(seedEmb, peerEmb)
+        val simClash = com.example.core.recommendation.SpotifyTwoTowerModel.cosineDot(seedEmb, clashEmb)
+        assertTrue("Two-Tower dot product must rank romantic co-listening peer ($simPeer) above clashing genre ($simClash)", simPeer > simClash)
+
+        // BaRT 30s success vs <30s skip learning
+        com.example.core.recommendation.SpotifyBaRTBanditService.recordListenOutcome(coListenedPeer, 180_000L, 0.90f, isSkipped = false)
+        com.example.core.recommendation.SpotifyBaRTBanditService.recordListenOutcome(clashHardRap, 8_000L, 0.05f, isSkipped = true)
+        val snapshot = com.example.core.recommendation.SpotifyBaRTBanditService.buildSnapshot(
+            mapOf(seed.id to seed, coListenedPeer.id to coListenedPeer, clashHardRap.id to clashHardRap)
+        )
+        val goodBart = com.example.core.recommendation.SpotifyBaRTBanditService.scoreTrack(coListenedPeer, snapshot, deterministic = true)
+        val skippedBart = com.example.core.recommendation.SpotifyBaRTBanditService.scoreTrack(clashHardRap, snapshot, deterministic = true)
+        assertTrue(
+            "BaRT exploit expectation must favor completed tracks (${goodBart.exploitExpectation}) over early skips (${skippedBart.exploitExpectation})",
+            goodBart.exploitExpectation > skippedBart.exploitExpectation
+        )
+        com.example.core.recommendation.SpotifyBaRTBanditService.resetLiveStatsForTest()
     }
 }

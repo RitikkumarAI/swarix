@@ -56,12 +56,18 @@ object DiversityOptimizationService {
         val relatedDiscoveryPool = positiveCandidates
             .filter { cand ->
                 val candArtists = AudioSimilarityService.tokenizeArtists(cand.song.artist)
-                candArtists.intersect(baseArtists).isEmpty() && cand.breakdown.languageScore >= 0.45
+                candArtists.intersect(baseArtists).isEmpty() &&
+                    cand.breakdown.languageScore >= 0.45 &&
+                    !AudioSimilarityService.isLowQualityRemixOrEdit(cand.song)
             }
             .toMutableList()
 
         val freshExplorationPool = positiveCandidates
-            .filter { cand -> cand.breakdown.discoveryScore >= 0.60 && cand.breakdown.languageScore >= 0.45 }
+            .filter { cand ->
+                cand.breakdown.discoveryScore >= 0.60 &&
+                    cand.breakdown.languageScore >= 0.45 &&
+                    !AudioSimilarityService.isLowQualityRemixOrEdit(cand.song)
+            }
             .toMutableList()
 
         val similarVibePool = positiveCandidates

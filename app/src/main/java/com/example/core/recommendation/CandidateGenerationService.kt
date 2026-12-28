@@ -58,7 +58,7 @@ object CandidateGenerationService {
             next
         } else 1
 
-        val targetQueries = queries.take(4)
+        val targetQueries = queries.take(5)
         val batchResults = coroutineScope {
             targetQueries.mapIndexed { idx, query ->
                 async {
@@ -147,6 +147,9 @@ object CandidateGenerationService {
                 val cluster = baseSong?.let { SmartRecommendationEngine.findMatchingCluster(it) }
                 if (cleanArtist.isNotBlank() && cleanArtist != "Various Artists") {
                     queries.add("$cleanArtist ${moodStr.lowercase()} hits")
+                    SpotifyTwoTowerModel.getCoListeningNeighbors(cleanArtist).take(2).forEach { peer ->
+                        queries.add("$peer songs")
+                    }
                     queries.add("$cleanArtist radio")
                 }
                 when (cluster?.name) {

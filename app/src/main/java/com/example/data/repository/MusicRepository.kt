@@ -614,7 +614,7 @@ class MusicRepository(
                 MediaStore.Audio.Media.ALBUM_ID,
                 MediaStore.Audio.Media.DATE_ADDED
             )
-            val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.DURATION} > 10000"
+            val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.DURATION} > 45000"
             val sortOrder = "${MediaStore.Audio.Media.TITLE} ASC"
 
             try {

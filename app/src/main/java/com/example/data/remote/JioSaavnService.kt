@@ -351,19 +351,7 @@ object JioSaavnService {
         val bitratePref = if (supports320) "320" else "160"
         val encUrl = moreInfo?.optString("encrypted_media_url", "").orEmpty()
             .ifBlank { item.optString("encrypted_media_url", "") }
-        var audioUrl = decryptMediaUrl(encUrl, bitratePref)
-        if (audioUrl.isBlank()) {
-            val preview = moreInfo?.optString("media_preview_url", "").orEmpty()
-                .ifBlank { moreInfo?.optString("vlink", "").orEmpty() }
-                .ifBlank { item.optString("media_preview_url", "") }
-            if (preview.isNotBlank()) {
-                audioUrl = normalizeMediaUrl(
-                    preview.replace("preview.saavncdn.com", "aac.saavncdn.com")
-                        .replace("_96_p.mp4", if (supports320) "_320.mp4" else "_160.mp4"),
-                    preferredBitrate = bitratePref
-                )
-            }
-        }
+        val audioUrl = decryptMediaUrl(encUrl, bitratePref)
         if (audioUrl.isBlank()) return null
 
         val singers = if (moreInfo != null) extractPrimaryArtists(moreInfo) else ""
@@ -382,8 +370,11 @@ object JioSaavnService {
         val album = cleanHtml(moreInfo?.optString("album", "").orEmpty().ifBlank { item.optString("album", "Swarix Music") })
         val durationSec = (moreInfo?.optString("duration", "")?.toLongOrNull())
             ?: (item.optString("duration", "")?.toLongOrNull()) ?: 0L
-        // Reject ringtone / 30s preview fragments when a full song stream isn't provided
-        if (durationSec in 1L..44L) return null
+        // Reject ringtone / 30s-59s snippets and teasers
+        val lowerTitleCheck = title.lowercase()
+        if (durationSec in 1L..59L) return null
+        if (lowerTitleCheck.contains("ringtone") || lowerTitleCheck.contains("teaser") ||
+            lowerTitleCheck.contains("promo") || lowerTitleCheck.contains("snippet")) return null
         val durationMs = durationSec * 1000L
 
         val rawPlays = item.optString("play_count", "").toLongOrNull()
@@ -467,7 +458,7 @@ object JioSaavnService {
             val id = item.optString("id", "").trim()
             val title = cleanHtml(item.optString("title", ""))
             val durSec = item.optLong("duration", 0L)
-            if (id.isBlank() || title.isBlank() || durSec in 1L..44L) continue
+            if (id.isBlank() || title.isBlank() || durSec in 1L..59L) continue
             val artist = cleanHtml(item.optJSONObject("user")?.optString("name", "").orEmpty())
                 .ifBlank { "Independent Artist" }
             val artObj = item.optJSONObject("artwork")
