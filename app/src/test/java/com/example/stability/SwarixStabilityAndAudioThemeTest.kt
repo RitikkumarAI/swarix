@@ -477,4 +477,62 @@ class SwarixStabilityAndAudioThemeTest {
             player.release()
         }
     }
+
+    @Test
+    fun `albumAuthenticityScore prefers original movie soundtrack over generic compilation covers`() {
+        val officialOst = com.example.data.local.SongEntity(
+            id = "saavn_kesariya_ost",
+            title = "Kesariya (From \"Brahmastra\")",
+            artist = "Arijit Singh, Pritam",
+            album = "Brahmastra (Original Motion Picture Soundtrack)",
+            durationMs = 268_000L,
+            contentUri = "https://aac.saavncdn.com/871/c2febd353f3a076a406fa37510f31f9f_320.mp4",
+            artworkUri = "https://c.saavncdn.com/871/Brahmastra-Original-Motion-Picture-Soundtrack-Hindi-2022-20221006155213-500x500.webp",
+            genre = "Bollywood",
+            mood = "Romantic",
+            lyrics = "",
+            isFavorite = false,
+            playCount = 5_000_000,
+            dateAdded = 1700000000000L,
+            isLocal = false
+        )
+        val genericComp = com.example.data.local.SongEntity(
+            id = "saavn_kesariya_comp",
+            title = "Kesariya (From \"Brahmastra\")",
+            artist = "Arijit Singh",
+            album = "Arijit Singh - India Tour Hits",
+            durationMs = 268_000L,
+            contentUri = "https://aac.saavncdn.com/999/fake_160.mp4",
+            artworkUri = "https://c.saavncdn.com/999/Collection-500x500.jpg",
+            genre = "Bollywood",
+            mood = "Romantic",
+            lyrics = "",
+            isFavorite = false,
+            playCount = 10_000_000,
+            dateAdded = 1700000000000L,
+            isLocal = false
+        )
+
+        val ostScore = com.example.data.remote.JioSaavnService.albumAuthenticityScore(officialOst, "Kesariya")
+        val compScore = com.example.data.remote.JioSaavnService.albumAuthenticityScore(genericComp, "Kesariya")
+        assertTrue(
+            "Official soundtrack ($ostScore) must strictly outscore generic compilation album ($compScore)",
+            ostScore > compScore + 50
+        )
+    }
+
+    @Test
+    fun `artist catalog registry resolves iconic classic and modern Bollywood singers accurately`() {
+        val cases = listOf(
+            "ar rahman" to "A.R. Rahman",
+            "abhijeet" to "Abhijeet Bhattacharya",
+            "spb" to "S.P. Balasubrahmanyam",
+            "sachet parampara" to "Sachet-Parampara",
+            "lucky ali" to "Lucky Ali"
+        )
+        for ((query, expected) in cases) {
+            val resolved = com.example.core.catalog.ArtistCatalogRegistry.findExactOrCloseArtist(query)
+            assertEquals("Query '$query' should resolve to '$expected'", expected, resolved?.name)
+        }
+    }
 }

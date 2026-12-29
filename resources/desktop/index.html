@@ -626,6 +626,48 @@
       object-fit: cover;
       display: block;
     }
+    .art-circle-box {
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      border-radius: 50%;
+      overflow: hidden;
+      background: var(--bg-surface);
+      border: 2px solid rgba(238, 208, 142, 0.35);
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+      position: relative;
+      margin-bottom: 8px;
+      transition: border-color 0.18s ease, transform 0.18s ease;
+    }
+    .song-card-sq:hover .art-circle-box {
+      border-color: var(--gold);
+      transform: scale(1.03);
+    }
+    .art-circle-box img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: center 20%;
+      display: block;
+    }
+    .search-spotlight {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      padding: 14px 18px;
+      border-radius: 16px;
+      background: linear-gradient(135deg, rgba(238, 208, 142, 0.12), rgba(20, 21, 27, 0.92));
+      border: 1px solid rgba(238, 208, 142, 0.32);
+      margin-bottom: 4px;
+    }
+    .search-spotlight img {
+      width: 72px;
+      height: 72px;
+      border-radius: 50%;
+      object-fit: cover;
+      object-position: center 20%;
+      border: 2px solid var(--gold);
+      flex-shrink: 0;
+    }
     .hover-play {
       position: absolute;
       right: 8px;
@@ -1319,7 +1361,7 @@
           </div>
 
           <div class="topbar-right">
-            <button class="bell-btn" title="Notifications & Updates" onclick="showToast('Swarix v3.15 Desktop • 8K Float DSP Ready')">
+            <button class="bell-btn" title="Notifications & Updates" onclick="showToast('Swarix v3.16 Desktop • 8K Float DSP Ready')">
               <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
               <span class="bell-dot"></span>
             </button>
@@ -1381,6 +1423,19 @@
               <div class="card-row-sq" id="recentlyPlayedRow"></div>
             </div>
 
+            <!-- Popular Bollywood, Haryanvi & Punjabi Singers -->
+            <div>
+              <div class="sec-head">
+                <div class="sec-title-wrap">
+                  <h2>
+                    <span style="color:var(--gold)">🎙</span> Popular Singers
+                  </h2>
+                </div>
+                <button class="see-all-btn" onclick="runLiveSearch('Top Bollywood Singers', null)">See All</button>
+              </div>
+              <div class="card-row-sq" id="popularSingersRow"></div>
+            </div>
+
             <!-- Recommended for You -->
             <div>
               <div class="sec-head">
@@ -1413,19 +1468,23 @@
           <section id="view-search" class="view-panel">
             <div class="sec-head">
               <div class="sec-title-wrap">
-                <h2 id="searchHeading">Search Songs, Artists & Lyrics</h2>
-                <div class="sec-subtitle" id="searchSub">Live stream catalog across Hindi, Haryanvi, Punjabi & Global hits</div>
+                <h2 id="searchHeading">Search Bollywood, Regional & Global Music</h2>
+                <div class="sec-subtitle" id="searchSub">Original movie albums, verified singer portraits, synced lyrics & full-length HD streams</div>
               </div>
             </div>
             <div class="chip-row">
-              <button class="chip active" onclick="runLiveSearch('top trending', this)">Trending</button>
+              <button class="chip active" onclick="runLiveSearch('Arijit Singh Bollywood Hits', this)">Arijit Singh</button>
+              <button class="chip" onclick="runLiveSearch('90s Bollywood Classics', this)">90s Bollywood</button>
+              <button class="chip" onclick="runLiveSearch('Shreya Ghoshal', this)">Shreya Ghoshal</button>
+              <button class="chip" onclick="runLiveSearch('KK Bollywood Hits', this)">KK</button>
+              <button class="chip" onclick="runLiveSearch('Sonu Nigam', this)">Sonu Nigam</button>
+              <button class="chip" onclick="runLiveSearch('Atif Aslam', this)">Atif Aslam</button>
               <button class="chip" onclick="runLiveSearch('Bintu Pabra', this)">Bintu Pabra</button>
               <button class="chip" onclick="runLiveSearch('Masoom Sharma', this)">Masoom Sharma</button>
-              <button class="chip" onclick="runLiveSearch('Arijit Singh', this)">Arijit Singh</button>
               <button class="chip" onclick="runLiveSearch('Sidhu Moose Wala', this)">Sidhu Moose Wala</button>
               <button class="chip" onclick="runLiveSearch('Karan Aujla', this)">Karan Aujla</button>
-              <button class="chip" onclick="runLiveSearch('Amit Saini Rohtakiya', this)">Amit Saini</button>
             </div>
+            <div id="searchArtistSpotlight" style="display:none;"></div>
             <div id="searchResultsList" style="display:flex;flex-direction:column;gap:8px;"></div>
           </section>
 
@@ -1481,9 +1540,9 @@
       <!-- ==================== RIGHT NOW PLAYING & QUEUE INSPECTOR ==================== -->
       <aside class="inspector">
         <div class="win-controls-row">
-          <span class="win-ctrl" title="Minimize" onclick="showToast('Minimize window')">—</span>
-          <span class="win-ctrl" title="Maximize" onclick="toggleFullscreen()">□</span>
-          <span class="win-ctrl" title="Close" onclick="showToast('Use window close button')">✕</span>
+          <span class="win-ctrl" title="Minimize" onclick="macWindowAction('minimize')">—</span>
+          <span class="win-ctrl" title="Maximize" onclick="macWindowAction('zoom')">□</span>
+          <span class="win-ctrl" title="Close" onclick="macWindowAction('close')">✕</span>
         </div>
 
         <div class="insp-head">
@@ -1694,7 +1753,7 @@
     <div class="modal-card">
       <div class="modal-head">
         <div>
-          <h2 style="font-size:18px;font-weight:800;color:var(--gold);">Swarix Native Apps (v3.15)</h2>
+          <h2 style="font-size:18px;font-weight:800;color:var(--gold);">Swarix Native Apps (v3.16)</h2>
           <p style="font-size:12px;color:var(--text-secondary);">Install Swarix directly on Android, macOS, Windows, or iPhone</p>
         </div>
         <button class="icon-btn-sm" onclick="closeModal('downloadsModal')">✕</button>
@@ -1741,25 +1800,53 @@
     }
 
     // =========================================================================
-    // CATALOG & STATE (Hydrates live streams + artworks from JioSaavn/Audius/iTunes)
+    // CATALOG & STATE (Pre-seeded Official Movie/Album Covers + Live API)
     // =========================================================================
     const RECENT_SEEDS = [
-      { id: 'burst_mode', title: 'Burst Mode', artist: 'Bintu Pabra, Shiva Choudhary', query: 'Burst Mode Bintu Pabra', dur: '3:09', c1: '#152820', c2: '#3B2314' },
-      { id: 'knife_brows', title: 'Knife Brows', artist: 'Dhanda Nyoliwala', query: 'Knife Brows Dhanda Nyoliwala', dur: '3:12', c1: '#3A190C', c2: '#111216' },
-      { id: 'financer', title: 'Financer', artist: 'Dhanda Nyoliwala', query: 'Financer Dhanda Nyoliwala', dur: '3:05', c1: '#172330', c2: '#14151B' },
-      { id: 'khatole_2', title: 'Khatole 2', artist: 'Masoom Sharma', query: 'Khatole Masoom Sharma', dur: '2:58', c1: '#232018', c2: '#0E0F12' },
-      { id: 'ramjhol', title: 'Teri Ramjhol Bole Gi', artist: 'Masoom Sharma', query: 'Teri Ramjhol Bolegi Masoom Sharma', dur: '3:24', c1: '#332412', c2: '#1A1412' },
-      { id: 'lugaiya', title: 'Dj Pe Lugaiya Dhore', artist: 'Harjeet Deewana, Swara Verma', query: 'Dj Pe Lugaiya Dhore', dur: '3:18', c1: '#2E1432', c2: '#131624' },
-      { id: 'gaadi_lofi', title: 'Gaadi Gundayan Ki Lo-Fi', artist: 'Bintu Pabra', query: 'Gaadi Gundayan Ki Bintu Pabra', dur: '2:54', c1: '#162426', c2: '#1D1B18' },
-      { id: 'cash_cash', title: 'Cash Cash', artist: 'Masoom Sharma', query: 'Cash Cash Masoom Sharma', dur: '2:49', c1: '#2F1B12', c2: '#101214' }
+      { id: 'burst_mode', title: 'Burst Mode', artist: 'Bintu Pabra, Shiva Choudhary', album: 'Burst Mode', query: 'Burst Mode Bintu Pabra', dur: '3:09', artworkUri: 'https://c.saavncdn.com/572/Burst-Mode-Hindi-2026-20261027053354-500x500.jpg', c1: '#152820', c2: '#3B2314' },
+      { id: 'knife_brows', title: 'Knife Brows', artist: 'Dhanda Nyoliwala', album: 'DNW Vol. 1', query: 'Knife Brows Dhanda Nyoliwala', dur: '2:55', artworkUri: 'https://c.saavncdn.com/511/DNW-Vol-1-Hindi-2024-20241017154112-500x500.webp', c1: '#3A190C', c2: '#111216' },
+      { id: 'financer', title: 'Financer', artist: 'Dhanda Nyoliwala', album: 'Financer', query: 'Financer Dhanda Nyoliwala', dur: '3:05', c1: '#172330', c2: '#14151B' },
+      { id: 'khatole_2', title: 'Khatole 2', artist: 'Masoom Sharma', album: 'Khatole 2', query: 'Khatole Masoom Sharma', dur: '2:58', c1: '#232018', c2: '#0E0F12' },
+      { id: 'ramjhol', title: 'Teri Ramjhol Bole Gi', artist: 'Masoom Sharma, Kay D', album: 'Teri Ramjhol Bole Gi', query: 'Teri Ramjhol Bolegi Masoom Sharma', dur: '2:27', artworkUri: 'https://c.saavncdn.com/882/Teri-Ramjhol-Bole-Gi-feat-Kay-D-Haryanvi-2024-20260520193315-500x500.webp', c1: '#332412', c2: '#1A1412' },
+      { id: 'online_kesariya', title: 'Kesariya', artist: 'Arijit Singh & Pritam', album: 'Brahmastra', query: 'Kesariya Brahmastra', dur: '4:28', artworkUri: 'https://c.saavncdn.com/871/Brahmastra-Original-Motion-Picture-Soundtrack-Hindi-2022-20221006155213-500x500.webp', streamUrl: 'https://aac.saavncdn.com/871/c2febd353f3a076a406fa37510f31f9f_320.mp4', c1: '#332412', c2: '#1A1412' },
+      { id: 'online_apna_bana_le', title: 'Apna Bana Le', artist: 'Arijit Singh, Sachin-Jigar', album: 'Bhediya', query: 'Apna Bana Le Bhediya', dur: '4:21', artworkUri: 'https://c.saavncdn.com/815/Bhediya-Hindi-2023-20230927155213-500x500.webp', streamUrl: 'https://aac.saavncdn.com/815/483a6e118e8108cbb3e5cd8701674f32_320.mp4', c1: '#162426', c2: '#1D1B18' },
+      { id: 'online_chaleya', title: 'Chaleya', artist: 'Arijit Singh & Shilpa Rao', album: 'Jawan', query: 'Chaleya Jawan', dur: '3:20', artworkUri: 'https://c.saavncdn.com/047/Jawan-Hindi-2023-20230921190854-500x500.webp', streamUrl: 'https://aac.saavncdn.com/047/d1366530468931703ac909e82a3ee788_320.mp4', c1: '#2F1B12', c2: '#101214' }
+    ];
+
+    const BOLLYWOOD_VERIFIED_SEEDS = [
+      { id: 'b_channa', title: 'Channa Mereya', artist: 'Arijit Singh & Pritam', album: 'Ae Dil Hai Mushkil', query: 'Channa Mereya Ae Dil Hai Mushkil', dur: '4:49', artworkUri: 'https://c.saavncdn.com/608/Ae-Dil-Hai-Mushkil-Deluxe-Edition-Hindi-2016-500x500.jpg', streamUrl: 'https://aac.saavncdn.com/608/26836683536476d7c5fda4473c2dce98_320.mp4' },
+      { id: 'b_tujhe_kitna', title: 'Tujhe Kitna Chahne Lage', artist: 'Arijit Singh & Mithoon', album: 'Kabir Singh', query: 'Tujhe Kitna Chahne Lage Kabir Singh', dur: '4:44', artworkUri: 'https://c.saavncdn.com/807/Kabir-Singh-Hindi-2019-20240131131003-500x500.webp', streamUrl: 'https://aac.saavncdn.com/807/bda6cd88c18ee0d75854146145922bcc_320.mp4' },
+      { id: 'b_raataan', title: 'Raataan Lambiyan', artist: 'Jubin Nautiyal & Asees Kaur', album: 'Shershaah', query: 'Raataan Lambiyan Shershaah', dur: '3:50', artworkUri: 'https://c.saavncdn.com/238/Shershaah-Original-Motion-Picture-Soundtrack--Hindi-2021-20210815181610-500x500.webp', streamUrl: 'https://aac.saavncdn.com/238/35726d4394604604e961bf5b846870d0_320.mp4' },
+      { id: 'b_tum_kya_mile', title: 'Tum Kya Mile', artist: 'Arijit Singh & Shreya Ghoshal', album: 'Rocky Aur Rani Kii Prem Kahaani', query: 'Tum Kya Mile', dur: '3:37', artworkUri: 'https://c.saavncdn.com/001/Rocky-Aur-Rani-Kii-Prem-Kahaani-Hindi-2023-20250130073112-500x500.webp', streamUrl: 'https://aac.saavncdn.com/001/c5f5a30fa60d1340dde31e4bd2184934_320.mp4' },
+      { id: 'b_pehle_bhi', title: 'Pehle Bhi Main', artist: 'Vishal Mishra', album: 'ANIMAL', query: 'Pehle Bhi Main ANIMAL', dur: '4:10', artworkUri: 'https://c.saavncdn.com/092/ANIMAL-Hindi-2023-20260724191152-500x500.webp', streamUrl: 'https://aac.saavncdn.com/092/81b52beea90f186f27cf5c5eead972c8_320.mp4' },
+      { id: 'b_heeriye', title: 'Heeriye', artist: 'Jasleen Royal & Arijit Singh', album: 'Heeriye', query: 'Heeriye Arijit Singh', dur: '3:14', artworkUri: 'https://c.saavncdn.com/022/Heeriye-feat-Arijit-Singh-Hindi-2023-20230928050405-500x500.webp', streamUrl: 'https://aac.saavncdn.com/022/a192e8d320ea5630db314d04fedf0aa5_320.mp4' },
+      { id: 'b_iktara', title: 'Iktara', artist: 'Amit Trivedi & Kavita Seth', album: 'Wake Up Sid', query: 'Iktara Wake Up Sid', dur: '4:14', artworkUri: 'https://c.saavncdn.com/910/Wake-Up-Sid-Hindi-2009-20190617160255-500x500.webp', streamUrl: 'https://aac.saavncdn.com/910/00bad068211036ad7a4c06d705c52bd4_320.mp4' }
+    ];
+
+    const POPULAR_SINGERS = [
+      { name: 'Arijit Singh', portraitUri: 'https://c.saavncdn.com/artists/Arijit_Singh_004_20241118063717_500x500.webp' },
+      { name: 'Shreya Ghoshal', portraitUri: 'https://c.saavncdn.com/artists/Shreya_Ghoshal_007_20241101074144_500x500.webp' },
+      { name: 'Sonu Nigam', portraitUri: 'https://c.saavncdn.com/artists/Sonu_Nigam_003_20260813182013_500x500.webp' },
+      { name: 'KK', portraitUri: 'https://c.saavncdn.com/artists/KK_500x500.webp' },
+      { name: 'Kishore Kumar', portraitUri: 'https://c.saavncdn.com/artists/Kishore_Kumar_500x500.webp' },
+      { name: 'A.R. Rahman', portraitUri: 'https://c.saavncdn.com/artists/AR_Rahman_002_20210120084455_500x500.webp' },
+      { name: 'Alka Yagnik', portraitUri: 'https://c.saavncdn.com/artists/Alka_Yagnik_002_20220314192930_500x500.webp' },
+      { name: 'Mohit Chauhan', portraitUri: 'https://c.saavncdn.com/artists/Mohit_Chauhan_500x500.webp' },
+      { name: 'Atif Aslam', portraitUri: '' },
+      { name: 'Jubin Nautiyal', portraitUri: '' },
+      { name: 'Karan Aujla', portraitUri: '' },
+      { name: 'Sidhu Moose Wala', portraitUri: '' },
+      { name: 'Masoom Sharma', portraitUri: 'https://c.saavncdn.com/artists/Masoom_Sharma_003_20250619064935_500x500.webp' },
+      { name: 'Bintu Pabra', portraitUri: 'https://c.saavncdn.com/artists/Bintu_Pabra_002_20251222112416_500x500.jpg' },
+      { name: 'Amit Saini Rohtakiya', portraitUri: 'https://c.saavncdn.com/artists/Amit_Saini_Rohtakiya_003_20260410063653_500x500.webp' }
     ];
 
     const RECOMMENDED_SEEDS = [
-      { id: 'chitta_kurta', title: 'Chitta Kurta', artist: 'Karan Aujla', query: 'Chitta Kurta Karan Aujla', dur: '3:32', c1: '#1D292F', c2: '#121318' },
-      { id: 'punjabi_party', title: 'Punjabi Non Stop Party', artist: 'Jordan Sandhu, Diljit Dosanjh', query: 'Diljit Dosanjh Party Hits', dur: '3:45', c1: '#312316', c2: '#141216' },
-      { id: 'dhara_302', title: 'Dhara 302', artist: 'Amit Saini Rohtakiya', query: 'Dhara 302 Amit Saini Rohtakiya', dur: '3:14', c1: '#3A150E', c2: '#131214' },
-      { id: 'desi_vibes', title: 'Desi Vibes', artist: 'Haryanvi Hits', query: 'Kya Baat Hai Bintu Pabra', dur: '3:20', c1: '#1E251A', c2: '#121417' },
-      { id: 'lofi_nights', title: 'Lo-Fi Nights', artist: 'Chill • Study • Relax', query: 'Apna Bana Le Arijit Singh', dur: '4:10', c1: '#2B1B30', c2: '#161620' }
+      { id: 'chitta_kurta', title: 'Chitta Kurta', artist: 'Karan Aujla', album: 'Chitta Kurta', query: 'Chitta Kurta Karan Aujla', dur: '3:32', artworkUri: 'https://c.saavncdn.com/089/Winning-Speech-Punjabi-2024-20260626013220-500x500.webp', c1: '#1D292F', c2: '#121318' },
+      { id: 'b_channa', title: 'Channa Mereya', artist: 'Arijit Singh & Pritam', album: 'Ae Dil Hai Mushkil', query: 'Channa Mereya Ae Dil Hai Mushkil', dur: '4:49', artworkUri: 'https://c.saavncdn.com/608/Ae-Dil-Hai-Mushkil-Deluxe-Edition-Hindi-2016-500x500.jpg', streamUrl: 'https://aac.saavncdn.com/608/26836683536476d7c5fda4473c2dce98_320.mp4', c1: '#312316', c2: '#141216' },
+      { id: 'dhara_302', title: 'Dhara 302', artist: 'Amit Saini Rohtakiya', album: 'Dhara 302', query: 'Dhara 302 Amit Saini Rohtakiya', dur: '3:14', c1: '#3A150E', c2: '#131214' },
+      { id: 'b_raataan', title: 'Raataan Lambiyan', artist: 'Jubin Nautiyal, Asees Kaur', album: 'Shershaah', query: 'Raataan Lambiyan Shershaah', dur: '3:50', artworkUri: 'https://c.saavncdn.com/238/Shershaah-Original-Motion-Picture-Soundtrack--Hindi-2021-20210815181610-500x500.webp', streamUrl: 'https://aac.saavncdn.com/238/35726d4394604604e961bf5b846870d0_320.mp4', c1: '#1E251A', c2: '#121417' },
+      { id: 'b_tujhe_kitna', title: 'Tujhe Kitna Chahne Lage', artist: 'Arijit Singh & Mithoon', album: 'Kabir Singh', query: 'Tujhe Kitna Chahne Lage Kabir Singh', dur: '4:44', artworkUri: 'https://c.saavncdn.com/807/Kabir-Singh-Hindi-2019-20240131131003-500x500.webp', streamUrl: 'https://aac.saavncdn.com/807/bda6cd88c18ee0d75854146145922bcc_320.mp4', c1: '#2B1B30', c2: '#161620' }
     ];
 
     const RADIO_SEEDS = [
@@ -1844,8 +1931,10 @@
         id: s.id,
         title: s.title,
         artist: s.artist,
+        album: s.album || '',
         artworkUri: s.artworkUri || makeCoverSvg(s.title, s.c1 || '#1B2229', s.c2 || '#111216'),
         streamUrl: s.streamUrl || '',
+        fallbackUrls: Array.isArray(s.fallbackUrls) ? s.fallbackUrls : [],
         query: s.query || (s.title + ' ' + s.artist),
         durationStr: s.dur || '3:15',
         match: s.match || '99% Match'
@@ -1855,6 +1944,11 @@
     state.queue = RECENT_SEEDS.map(seedToTrack);
     state.radioQueue = RADIO_SEEDS.map(seedToTrack);
     state.currentTrack = state.queue[0];
+    state.artistPortraits = {};
+    POPULAR_SINGERS.forEach(s => { if (s.portraitUri) state.artistPortraits[s.name.toLowerCase()] = s.portraitUri; });
+    [...RECENT_SEEDS, ...BOLLYWOOD_VERIFIED_SEEDS, ...RECOMMENDED_SEEDS].forEach(s => {
+      if (s.artworkUri && s.streamUrl) state.trackCache[s.id] = seedToTrack(s);
+    });
 
     function buildHeroWaves() {
       const makeBars = (id) => {
@@ -1887,31 +1981,59 @@
       if (state.view === 'home') setHeroSlide((state.heroIdx + 1) % HERO_SLIDES.length);
     }, 6500);
 
+    function safeArtFallback(title) {
+      return makeCoverSvg(title, '#232018', '#0E0F12');
+    }
+
     function renderHomeSections() {
       const recEl = document.getElementById('recentlyPlayedRow');
-      recEl.innerHTML = state.queue.slice(0, 7).map(t => `
-        <div class="song-card-sq" onclick="playTrackObj('${t.id}')">
+      recEl.innerHTML = state.queue.slice(0, 7).map(t => {
+        const cached = state.trackCache[t.id] || t;
+        const sub = cached.album ? `${cached.artist.split(',')[0]} • ${cached.album}` : cached.artist.split(',')[0];
+        return `
+        <div class="song-card-sq" onclick="playTrackObj('${escJs(t.id)}')">
           <div class="art-sq-box">
-            <img src="${t.artworkUri}" alt="${esc(t.title)}" />
+            <img src="${cached.artworkUri || t.artworkUri}" alt="${esc(t.title)}" onerror="this.onerror=null;this.src='${safeArtFallback(t.title)}'" />
             <div class="hover-play">▶</div>
           </div>
           <div class="card-title">${esc(t.title)}</div>
-          <div class="card-sub">Song</div>
+          <div class="card-sub">${esc(sub)}</div>
         </div>
-      `).join('');
+      `;
+      }).join('');
+
+      const singersEl = document.getElementById('popularSingersRow');
+      if (singersEl) {
+        singersEl.innerHTML = POPULAR_SINGERS.map(s => {
+          const uri = state.artistPortraits[s.name.toLowerCase()] || s.portraitUri || safeArtFallback(s.name);
+          return `
+          <div class="song-card-sq" onclick="openArtistSearch('${escJs(s.name)}')">
+            <div class="art-circle-box">
+              <img src="${uri}" alt="${esc(s.name)}" onerror="this.onerror=null;this.src='${safeArtFallback(s.name)}'" />
+              <div class="hover-play">▶</div>
+            </div>
+            <div class="card-title" style="text-align:center;">${esc(s.name)}</div>
+            <div class="card-sub" style="text-align:center;">Singer</div>
+          </div>
+        `;
+        }).join('');
+      }
 
       const wideEl = document.getElementById('recommendedRow');
       const recItems = RECOMMENDED_SEEDS.map(seedToTrack);
-      wideEl.innerHTML = recItems.map(t => `
+      wideEl.innerHTML = recItems.map(t => {
+        const cached = state.trackCache[t.id] || t;
+        return `
         <div class="rec-card-wide" onclick="playExternalSeed('${escJs(t.id)}','${escJs(t.title)}','${escJs(t.artist)}','${escJs(t.query)}')">
           <div class="art-wide-box">
-            <img src="${(state.trackCache[t.id]?.artworkUri) || t.artworkUri}" alt="${esc(t.title)}" />
+            <img src="${cached.artworkUri || t.artworkUri}" alt="${esc(t.title)}" onerror="this.onerror=null;this.src='${safeArtFallback(t.title)}'" />
             <div class="hover-play">▶</div>
           </div>
           <div class="card-title">${esc(t.title)}</div>
-          <div class="card-sub">${esc(t.artist)}</div>
+          <div class="card-sub">${esc(cached.album ? t.artist.split(',')[0] + ' • ' + cached.album : t.artist)}</div>
         </div>
-      `).join('');
+      `;
+      }).join('');
 
       const moodEl = document.getElementById('moodRow');
       moodEl.innerHTML = MOODS.map(m => `
@@ -1926,13 +2048,15 @@
       const box = document.getElementById('sidebarLibraryList');
       const likedCount = state.likedIds.length || 23;
       if (state.libFilter === 'Artists') {
-        const artists = ['Bintu Pabra', 'Masoom Sharma', 'Arijit Singh', 'Karan Aujla', 'Sidhu Moose Wala', 'Amit Saini Rohtakiya'];
-        box.innerHTML = artists.map(a => `
-          <div class="lib-row" onclick="openArtistSearch('${escJs(a)}')">
-            <div class="lib-thumb" style="border-radius:50%;"><span style="color:var(--gold);font-weight:800;">${a[0]}</span></div>
-            <div class="lib-meta"><div class="lib-title">${esc(a)}</div><div class="lib-sub">Artist</div></div>
+        box.innerHTML = POPULAR_SINGERS.map(s => {
+          const uri = state.artistPortraits[s.name.toLowerCase()] || s.portraitUri || safeArtFallback(s.name);
+          return `
+          <div class="lib-row" onclick="openArtistSearch('${escJs(s.name)}')">
+            <div class="lib-thumb" style="border-radius:50%;"><img src="${uri}" alt="${esc(s.name)}" style="width:100%;height:100%;object-fit:cover;object-position:center 20%;" onerror="this.onerror=null;this.src='${safeArtFallback(s.name)}'" /></div>
+            <div class="lib-meta"><div class="lib-title">${esc(s.name)}</div><div class="lib-sub">Verified Singer</div></div>
           </div>
-        `).join('');
+        `;
+        }).join('');
         return;
       }
       if (state.libFilter === 'Albums') {
@@ -1982,50 +2106,69 @@
     }
 
     // =========================================================================
-    // LIVE MULTI-SOURCE SEARCH, DES DECRYPT & STREAMING
+    // LIVE MULTI-SOURCE SEARCH, AUTHENTIC COVERS & STREAMING
     // =========================================================================
-    function buildStreamUrl(rawUrl) {
+    function buildStreamUrl(rawUrl, forceProxy = false) {
       if (!rawUrl) return '';
-      if (IS_LOCAL_PROXY) return '/api/stream?url=' + encodeURIComponent(rawUrl);
+      if (!IS_LOCAL_PROXY) return rawUrl;
+      if (forceProxy || state.dspEnabled || state.bassMode || audioCtx !== null) {
+        return '/api/stream?url=' + encodeURIComponent(rawUrl);
+      }
       return rawUrl;
+    }
+
+    function matchLocalVerifiedSeeds(query) {
+      const words = (query || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(w => w.length > 1);
+      if (!words.length) return [];
+      const pool = [...BOLLYWOOD_VERIFIED_SEEDS, ...RECENT_SEEDS, ...RECOMMENDED_SEEDS].map(seedToTrack);
+      const seen = new Set();
+      return pool.filter(t => {
+        if (seen.has(t.id)) return false;
+        seen.add(t.id);
+        const hay = (t.title + ' ' + t.artist + ' ' + t.album + ' ' + t.query).toLowerCase();
+        return words.some(w => hay.includes(w)) && t.streamUrl;
+      });
     }
 
     async function apiSearchSongs(query, limit = 18) {
       const q = (query || '').trim();
       if (!q) return [];
-      try {
-        if (IS_LOCAL_PROXY) {
+      let combined = [];
+
+      if (IS_LOCAL_PROXY) {
+        try {
           const res = await fetch('/api/saavn?q=' + encodeURIComponent(q) + '&limit=' + limit);
           if (res.ok) {
             const data = await res.json();
-            if (Array.isArray(data.tracks) && data.tracks.length > 0) return data.tracks;
+            if (Array.isArray(data.tracks) && data.tracks.length > 0) combined = data.tracks;
           }
-        }
-      } catch (e) { console.warn('Local saavn proxy error', e); }
+        } catch (e) { console.warn('Local saavn proxy error', e); }
+      }
 
-      // Web fallback (CORS-friendly public Saavn/Audius/iTunes mirrors)
+      if (combined.length > 0) return combined;
+
+      // Audius public lossless/high-res indie & creator API
       try {
-        const res = await fetch('https://saavn.dev/api/search/songs?query=' + encodeURIComponent(q) + '&limit=' + limit);
+        const res = await fetch('https://discoveryprovider.audius.co/v1/tracks/search?query=' + encodeURIComponent(q) + '&app_name=Swarix');
         if (res.ok) {
           const j = await res.json();
-          const list = (j?.data?.results || []).map(item => {
-            const imgs = item.image || [];
-            const art = (imgs[imgs.length - 1]?.url || '').replace('http://', 'https://');
-            const dl = item.downloadUrl || [];
-            const url = (dl[dl.length - 1]?.url || '').replace('http://', 'https://');
-            return {
-              id: 'saavn_' + item.id,
-              title: decodeEntities(item.name || ''),
-              artist: (item.artists?.primary || []).map(a => a.name).join(', ') || 'Unknown',
-              artworkUri: art,
-              streamUrl: url,
-              durationSec: Number(item.duration) || 195,
-              durationStr: fmtSec(Number(item.duration) || 195)
-            };
-          }).filter(x => x.streamUrl);
-          if (list.length > 0) return list;
+          const audius = (j?.data || []).slice(0, Math.min(limit, 8)).map(item => ({
+            id: 'audius_' + item.id,
+            title: item.title || '',
+            artist: item.user?.name || 'Audius Artist',
+            album: item.mood || 'Audius',
+            artworkUri: item.artwork?.['480x480'] || item.artwork?.['150x150'] || '',
+            streamUrl: `https://discoveryprovider.audius.co/v1/tracks/${item.id}/stream?app_name=Swarix`,
+            fallbackUrls: [],
+            durationSec: Number(item.duration) || 195,
+            durationStr: fmtSec(Number(item.duration) || 195)
+          })).filter(x => x.title && x.streamUrl);
+          if (audius.length > 0) combined = combined.concat(audius);
         }
       } catch (_) {}
+
+      const localHits = matchLocalVerifiedSeeds(q);
+      if (localHits.length > 0) combined = localHits.concat(combined);
 
       try {
         const itUrl = IS_LOCAL_PROXY
@@ -2034,19 +2177,45 @@
         const r = await fetch(itUrl);
         if (r.ok) {
           const d = await r.json();
-          return (d.results || []).filter(x => x.previewUrl).map(x => ({
+          const itTracks = (d.results || []).filter(x => x.previewUrl).map(x => ({
             id: 'itunes_' + x.trackId,
             title: x.trackName,
             artist: x.artistName,
+            album: x.collectionName || '',
             artworkUri: (x.artworkUrl100 || '').replace('100x100', '500x500'),
             streamUrl: x.previewUrl,
+            fallbackUrls: [],
             durationSec: Math.round((x.trackTimeMillis || 30000) / 1000),
             durationStr: fmtSec(Math.round((x.trackTimeMillis || 180000) / 1000))
           }));
+          combined = combined.concat(itTracks);
         }
       } catch (_) {}
 
-      return [];
+      return combined.slice(0, limit);
+    }
+
+    async function fetchArtistProfile(artistName) {
+      const clean = (artistName || '').trim();
+      if (!clean) return null;
+      const matched = POPULAR_SINGERS.find(s =>
+        s.name.toLowerCase() === clean.toLowerCase() ||
+        clean.toLowerCase().includes(s.name.toLowerCase()) ||
+        s.name.toLowerCase().includes(clean.toLowerCase())
+      );
+      const targetName = matched ? matched.name : clean;
+      if (IS_LOCAL_PROXY) {
+        try {
+          const res = await fetch('/api/artist?name=' + encodeURIComponent(targetName));
+          if (res.ok) {
+            const data = await res.json();
+            if (data.portraitUri) state.artistPortraits[targetName.toLowerCase()] = data.portraitUri;
+            return data;
+          }
+        } catch (_) {}
+      }
+      if (matched?.portraitUri) return { name: matched.name, portraitUri: matched.portraitUri, songs: [] };
+      return null;
     }
 
     async function resolveTrackStream(track) {
@@ -2059,8 +2228,10 @@
       if (hits.length > 0) {
         const best = {
           ...track,
+          album: hits[0].album || track.album || '',
           artworkUri: hits[0].artworkUri || track.artworkUri,
           streamUrl: hits[0].streamUrl,
+          fallbackUrls: hits[0].fallbackUrls || [],
           durationStr: hits[0].durationStr || track.durationStr
         };
         state.trackCache[track.id] = best;
@@ -2069,16 +2240,23 @@
       return track;
     }
 
-    // Background hydrate Home artwork thumbnails so Image 1 looks vibrant immediately
     async function hydrateInitialArtworks() {
-      const allSeeds = [...RECENT_SEEDS, ...RECOMMENDED_SEEDS, ...RADIO_SEEDS];
-      for (let i = 0; i < allSeeds.length; i += 4) {
-        const batch = allSeeds.slice(i, i + 4);
+      const missingSeeds = [...RECENT_SEEDS, ...RECOMMENDED_SEEDS, ...RADIO_SEEDS].filter(
+        s => !s.artworkUri || !s.streamUrl
+      );
+      for (let i = 0; i < missingSeeds.length; i += 2) {
+        const batch = missingSeeds.slice(i, i + 2);
         await Promise.all(batch.map(async s => {
           const res = await apiSearchSongs(s.query, 2);
           if (res.length > 0) {
-            const art = res[0].artworkUri;
-            const cacheObj = { ...seedToTrack(s), artworkUri: art, streamUrl: res[0].streamUrl, durationStr: res[0].durationStr };
+            const cacheObj = {
+              ...seedToTrack(s),
+              album: res[0].album || s.album || '',
+              artworkUri: s.artworkUri || res[0].artworkUri,
+              streamUrl: s.streamUrl || res[0].streamUrl,
+              fallbackUrls: res[0].fallbackUrls || [],
+              durationStr: res[0].durationStr || s.dur
+            };
             state.trackCache[s.id] = cacheObj;
             const qIdx = state.queue.findIndex(q => q.id === s.id);
             if (qIdx >= 0) state.queue[qIdx] = { ...state.queue[qIdx], ...cacheObj };
@@ -2093,19 +2271,48 @@
         renderHomeSections();
         renderInspectorQueue();
         renderSidebarLibrary();
+        await new Promise(r => setTimeout(r, 120));
+      }
+
+      // Gently hydrate any unpopulated singer portraits
+      const uncachedSingers = POPULAR_SINGERS.filter(s => !s.portraitUri);
+      for (const s of uncachedSingers) {
+        const prof = await fetchArtistProfile(s.name);
+        if (prof?.portraitUri) {
+          renderHomeSections();
+          if (state.libFilter === 'Artists') renderSidebarLibrary();
+        }
+        await new Promise(r => setTimeout(r, 120));
       }
     }
 
     // =========================================================================
     // AUDIO PLAYBACK + WEB AUDIO 10-BAND DSP EQUALIZER ENGINE
     // =========================================================================
-    function ensureWebAudioDsp() {
+    let streamCandidates = [];
+    let streamCandidateIdx = 0;
+
+    async function ensureWebAudioDsp() {
+      if (!IS_LOCAL_PROXY) return;
+      if (!audioCtx) {
+        const rawCur = state.currentTrack?.streamUrl;
+        if (rawCur && audio.src && !audio.src.includes('/api/stream')) {
+          const pos = audio.currentTime || 0;
+          const wasPlaying = !audio.paused;
+          audio.crossOrigin = 'anonymous';
+          audio.src = buildStreamUrl(rawCur, true);
+          audio.addEventListener('loadedmetadata', () => {
+            if (pos > 0.5 && pos < (audio.duration || 999)) audio.currentTime = pos;
+            if (wasPlaying) audio.play().catch(() => {});
+          }, { once: true });
+        }
+      }
       if (audioCtx) return;
       try {
         const AC = window.AudioContext || window.webkitAudioContext;
         if (!AC) return;
         audioCtx = new AC();
-        if (!IS_LOCAL_PROXY) audio.crossOrigin = 'anonymous';
+        audio.crossOrigin = 'anonymous';
         sourceNode = audioCtx.createMediaElementSource(audio);
         const freqs = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
         filterNodes = freqs.map((f, idx) => {
@@ -2159,11 +2366,24 @@
         showToast('Resolving high-res audio stream...');
         return;
       }
-      const playUrl = buildStreamUrl(resolved.streamUrl);
-      if (IS_LOCAL_PROXY) audio.crossOrigin = 'anonymous';
+      streamCandidates = [];
+      const uniqueUrls = [resolved.streamUrl, ...(resolved.fallbackUrls || [])].filter(Boolean);
+      const seenUrl = new Set();
+      uniqueUrls.forEach(u => {
+        const proxied = buildStreamUrl(u);
+        if (!seenUrl.has(proxied)) { seenUrl.add(proxied); streamCandidates.push(proxied); }
+        if (IS_LOCAL_PROXY && proxied !== u && !seenUrl.has(u) && audioCtx === null) {
+          seenUrl.add(u);
+          streamCandidates.push(u);
+        }
+      });
+      streamCandidateIdx = 0;
+
+      const useProxy = streamCandidates[0]?.includes('/api/stream');
+      if (useProxy) audio.crossOrigin = 'anonymous';
       else audio.removeAttribute('crossorigin');
-      audio.src = playUrl;
-      if (state.dspEnabled || state.bassMode) ensureWebAudioDsp();
+      audio.src = streamCandidates[0];
+      if (state.dspEnabled || state.bassMode) await ensureWebAudioDsp();
       try {
         if (audioCtx && audioCtx.state === 'suspended') await audioCtx.resume();
         await audio.play();
@@ -2192,9 +2412,12 @@
         return;
       }
       if (!audio.src) {
-        audio.src = buildStreamUrl(state.currentTrack.streamUrl);
+        const url = buildStreamUrl(state.currentTrack.streamUrl);
+        if (url.includes('/api/stream')) audio.crossOrigin = 'anonymous';
+        else audio.removeAttribute('crossorigin');
+        audio.src = url;
       }
-      if (state.dspEnabled || state.bassMode) ensureWebAudioDsp();
+      if (state.dspEnabled || state.bassMode) await ensureWebAudioDsp();
       if (audio.paused) {
         if (audioCtx && audioCtx.state === 'suspended') await audioCtx.resume();
         audio.play().then(() => { state.isPlaying = true; updatePlayIcons(); }).catch(() => {});
@@ -2240,9 +2463,9 @@
       showToast(audio.muted ? 'Audio Muted' : 'Audio Unmuted');
     }
 
-    function toggleDspEngine() {
+    async function toggleDspEngine() {
       state.dspEnabled = !state.dspEnabled;
-      ensureWebAudioDsp();
+      await ensureWebAudioDsp();
       applyDspGains();
       const el = document.getElementById('dspPillBtn');
       el.classList.toggle('active', state.dspEnabled);
@@ -2250,9 +2473,9 @@
       showToast(state.dspEnabled ? '8K Float 10-Band DSP Engaged' : 'DSP Bypassed');
     }
 
-    function toggleBassMode() {
+    async function toggleBassMode() {
       state.bassMode = !state.bassMode;
-      ensureWebAudioDsp();
+      await ensureWebAudioDsp();
       applyDspGains();
       const el = document.getElementById('bassPillBtn');
       el.classList.toggle('active', state.bassMode);
@@ -2325,6 +2548,30 @@
       else nextTrack();
     });
 
+    audio.addEventListener('error', async () => {
+      if (streamCandidateIdx + 1 < streamCandidates.length) {
+        streamCandidateIdx++;
+        const nextUrl = streamCandidates[streamCandidateIdx];
+        if (nextUrl.includes('/api/stream')) audio.crossOrigin = 'anonymous';
+        else audio.removeAttribute('crossorigin');
+        audio.src = nextUrl;
+        audio.play().then(() => { state.isPlaying = true; updatePlayIcons(); }).catch(() => {});
+        return;
+      }
+      const cur = state.currentTrack;
+      if (cur && !cur._retriedSearch) {
+        cur._retriedSearch = true;
+        const fresh = await apiSearchSongs(cur.title + ' ' + cur.artist, 3);
+        if (fresh.length > 0 && fresh[0].streamUrl) {
+          playResolvedTrack({ ...cur, ...fresh[0], _retriedSearch: true });
+          return;
+        }
+      }
+      state.isPlaying = false;
+      updatePlayIcons();
+      showToast('Stream fallback unavailable — try another result');
+    });
+
     ['inspProgress', 'bbProgress'].forEach(id => {
       document.getElementById(id).addEventListener('input', (e) => {
         if (audio.duration && !isNaN(audio.duration)) {
@@ -2386,9 +2633,45 @@
         chipBtn.classList.add('active');
       }
       document.getElementById('searchHeading').textContent = `Results for "${q}"`;
+      const spotEl = document.getElementById('searchArtistSpotlight');
+      if (spotEl) { spotEl.style.display = 'none'; spotEl.innerHTML = ''; }
       const listEl = document.getElementById('searchResultsList');
       listEl.innerHTML = `<p style="color:var(--gold);padding:12px;">Searching Swarix catalog for "${esc(q)}"...</p>`;
-      const hits = await apiSearchSongs(q, 24);
+
+      const [hitsRaw, artistProf] = await Promise.all([
+        apiSearchSongs(q, 24),
+        q.split(/\s+/).length <= 4 ? fetchArtistProfile(q) : Promise.resolve(null)
+      ]);
+
+      let hits = [...hitsRaw];
+      if (artistProf?.songs?.length) {
+        const seenTitles = new Set(hits.map(h => h.title.toLowerCase()));
+        artistProf.songs.forEach(s => {
+          if (!seenTitles.has((s.title || '').toLowerCase())) {
+            seenTitles.add((s.title || '').toLowerCase());
+            hits.push(s);
+          }
+        });
+      }
+
+      if (spotEl && artistProf && (artistProf.portraitUri || artistProf.songs?.length)) {
+        const pUri = artistProf.portraitUri || safeArtFallback(artistProf.name || q);
+        const topArtistSongs = artistProf.songs?.length ? artistProf.songs : hits;
+        state._spotlightSongs = topArtistSongs;
+        spotEl.innerHTML = `
+          <div class="search-spotlight">
+            <img src="${pUri}" alt="${esc(artistProf.name || q)}" onerror="this.onerror=null;this.src='${safeArtFallback(artistProf.name || q)}'" />
+            <div style="flex:1;min-width:0;">
+              <div style="font-size:11px;font-weight:700;color:var(--gold);text-transform:uppercase;letter-spacing:0.6px;">Verified Singer</div>
+              <div style="font-size:18px;font-weight:800;color:#FFF;">${esc(artistProf.name || q)}</div>
+              <div style="font-size:12px;color:var(--text-secondary);">Authentic portrait & official soundtrack/album catalog (${topArtistSongs.length} songs ready)</div>
+            </div>
+            <button class="hero-btn" onclick="if(state._spotlightSongs?.length){state.queue=[...state._spotlightSongs];renderInspectorQueue();playResolvedTrack(state._spotlightSongs[0]);}">▶ Play Artist Mix</button>
+          </div>
+        `;
+        spotEl.style.display = 'block';
+      }
+
       if (hits.length === 0) {
         listEl.innerHTML = `<p style="color:var(--text-secondary);padding:12px;">No playable streams found right now. Check connection or try another artist.</p>`;
         return;
@@ -2396,10 +2679,10 @@
       hits.forEach(h => { state.trackCache[h.id] = h; });
       listEl.innerHTML = hits.map(t => `
         <div class="track-list-row" onclick="playResolvedTrack(${escAttr(JSON.stringify(t))})">
-          <img src="${t.artworkUri}" alt="" />
+          <img src="${t.artworkUri || safeArtFallback(t.title)}" alt="" onerror="this.onerror=null;this.src='${safeArtFallback(t.title)}'" />
           <div style="flex:1;min-width:0;">
             <div class="q-title">${esc(t.title)}</div>
-            <div class="q-sub">${esc(t.artist)}</div>
+            <div class="q-sub">${esc(t.album ? t.artist + ' • ' + t.album : t.artist)}</div>
           </div>
           <span style="font-size:11px;color:var(--text-secondary);">${esc(t.durationStr)}</span>
           <button class="icon-btn-sm" onclick="event.stopPropagation(); queueAppendTrack(${escAttr(JSON.stringify(t))})">+</button>
@@ -2701,7 +2984,37 @@
       showToast('Track info copied to clipboard');
     }
 
+    function macWindowAction(action) {
+      const handler = window.webkit?.messageHandlers?.swarixWin;
+      if (handler) {
+        handler.postMessage({ action });
+        return;
+      }
+      if (action === 'zoom' || action === 'fullscreen') toggleFullscreen();
+      else showToast(action === 'minimize' ? 'Minimize window' : 'Close window');
+    }
+
+    function initMacWindowChrome() {
+      const handler = window.webkit?.messageHandlers?.swarixWin;
+      if (!handler) return;
+      ['.mac-traffic-bar', '.topbar', '.win-controls-row', '.brand-row'].forEach(sel => {
+        const el = document.querySelector(sel);
+        if (!el) return;
+        el.addEventListener('mousedown', (e) => {
+          if (e.button !== 0) return;
+          if (e.target.closest('button, input, textarea, select, a, .search-pill-wrap, .circle-nav-btn, .win-ctrl, .brand-left, .premium-pill')) return;
+          handler.postMessage({ action: 'drag' });
+        });
+        el.addEventListener('dblclick', (e) => {
+          if (e.target.closest('button, input, textarea, select, a, .search-pill-wrap, .circle-nav-btn, .win-ctrl')) return;
+          handler.postMessage({ action: 'zoom' });
+        });
+      });
+    }
+
     function toggleFullscreen() {
+      const handler = window.webkit?.messageHandlers?.swarixWin;
+      if (handler) { handler.postMessage({ action: 'fullscreen' }); return; }
       if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
       else document.exitFullscreen?.();
     }
@@ -2736,6 +3049,7 @@
     }
 
     buildHeroWaves();
+    initMacWindowChrome();
     renderHomeSections();
     renderSidebarLibrary();
     renderInspectorQueue();

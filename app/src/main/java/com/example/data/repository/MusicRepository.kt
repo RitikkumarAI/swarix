@@ -478,13 +478,12 @@ class MusicRepository(
             val isChartQuery = lower.contains("top 50") || lower.contains("chart") ||
                 lower.contains("spotify") || lower.contains("apple music") ||
                 lower.contains("viral hits") || lower.contains("new releases") ||
-                lower.contains("global top") || lower.contains("india top") ||
-                lower.contains("haryanvi") || lower.contains("bollywood")
+                lower.contains("global top") || lower.contains("india top")
             if (isChartQuery) {
                 val chartEntities = com.example.data.remote.JioSaavnService.searchChartCatalog(clean, limit = 70)
                 if (chartEntities.isNotEmpty()) {
-                    val directExtras = com.example.data.remote.JioSaavnService.searchSongs(clean, limit = 40)
-                    val combinedChart = (chartEntities + directExtras).distinctBy { it.id }
+                    val directExtras = com.example.data.remote.JioSaavnService.searchSongs(clean, limit = 50)
+                    val combinedChart = (directExtras + chartEntities).distinctBy { it.id }
                     return@withContext OnlineSearchBundle(combinedChart.map { it.toDomain() }, emptyList())
                 }
             }
@@ -1370,7 +1369,7 @@ Is it that sweet? I guess so""".trimIndent(),
                 album = "Divide",
                 durationMs = 233000,
                 contentUri = "https://aac.saavncdn.com/570/ba50fb7888597b9e857fd251e6f2c1f4_320.mp4",
-                artworkUri = "https://c.saavncdn.com/570/Tour-Collection-Live-English-2024-20261124115754-500x500.webp",
+                artworkUri = "https://c.saavncdn.com/286/WMG_190295851286-English-2017-500x500.jpg",
                 genre = "Global Pop",
                 mood = "Party",
                 lyrics = """I'm in love with the shape of you""".trimIndent(),

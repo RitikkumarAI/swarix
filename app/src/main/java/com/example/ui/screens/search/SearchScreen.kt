@@ -216,8 +216,11 @@ fun SearchScreen(
                 val combined = (onlineResults + allSongs).distinctBy { it.id }
                 val registeredMapped = allRegistered.map { reg ->
                     val artistSongsCount = combined.count { it.artist.contains(reg.name, ignoreCase = true) }
-                    val bestArt = reg.artworkUri.ifBlank {
-                        combined.firstOrNull { it.artist.contains(reg.name, ignoreCase = true) && it.artworkUri.isNotBlank() }?.artworkUri.orEmpty()
+                    val cachedFace = com.example.data.remote.JioSaavnService.getCachedArtistPortrait(reg.name)
+                    val bestArt = cachedFace.ifBlank {
+                        reg.artworkUri.ifBlank {
+                            combined.firstOrNull { it.artist.contains(reg.name, ignoreCase = true) && it.artworkUri.isNotBlank() }?.artworkUri.orEmpty()
+                        }
                     }
                     Artist(
                         name = reg.name,
@@ -228,11 +231,16 @@ fun SearchScreen(
                 val dynamicMatches = combined.groupBy { it.artist }
                     .filter { (artistName, _) -> artistName.lowercase().contains(q) || q.contains(artistName.lowercase()) }
                     .map { (artistName, songs) ->
-                        val verifiedPhoto = com.example.core.catalog.ArtistCatalogRegistry.findExactOrCloseArtist(artistName)?.artworkUri
+                        val cachedFace = com.example.data.remote.JioSaavnService.getCachedArtistPortrait(artistName)
+                        val verifiedPhoto = cachedFace.ifBlank {
+                            com.example.core.catalog.ArtistCatalogRegistry.findExactOrCloseArtist(artistName)?.artworkUri.orEmpty()
+                        }
                         Artist(
                             name = artistName,
                             songCount = songs.size,
-                            artworkUri = verifiedPhoto ?: songs.firstOrNull { it.artworkUri.isNotBlank() }?.artworkUri ?: ""
+                            artworkUri = verifiedPhoto.ifBlank {
+                                songs.firstOrNull { it.artworkUri.isNotBlank() }?.artworkUri ?: ""
+                            }
                         )
                     }
                 (registeredMapped + dynamicMatches).distinctBy { it.name.lowercase() }

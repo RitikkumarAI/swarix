@@ -13,7 +13,7 @@ function Get-FreePort {
     return $p
 }
 
-function Decrypt-SaavnUrl([string]$encrypted) {
+function Decrypt-SaavnUrl([string]$encrypted, [string]$suffix = "_320.mp4") {
     if ([string]::IsNullOrWhiteSpace($encrypted)) { return "" }
     try {
         $cipher = [Convert]::FromBase64String($encrypted.Trim())
@@ -24,9 +24,73 @@ function Decrypt-SaavnUrl([string]$encrypted) {
         $dec = $des.CreateDecryptor($keyBytes, $keyBytes)
         $plainBytes = $dec.TransformFinalBlock($cipher, 0, $cipher.Length)
         $raw = [System.Text.Encoding]::UTF8.GetString($plainBytes)
-        return $raw.Replace("http://", "https://").Replace("preview.saavncdn.com", "aac.saavncdn.com").Replace("_96_p.mp4", "_320.mp4").Replace("_160_p.mp4", "_320.mp4").Replace("_96.mp4", "_320.mp4").Replace("_160.mp4", "_320.mp4")
+        return $raw.Replace("http://", "https://").Replace("preview.saavncdn.com", "aac.saavncdn.com").Replace("_96_p.mp4", $suffix).Replace("_160_p.mp4", $suffix).Replace("_320_p.mp4", $suffix).Replace("_96.mp4", $suffix).Replace("_160.mp4", $suffix).Replace("_320.mp4", $suffix)
     } catch {
         return ""
+    }
+}
+
+function Normalize-ArtistToken([string]$name) {
+    if (-not $name) { return "" }
+    $s = $name.ToLowerInvariant().Replace("&", " ").Replace(" and ", " ").Replace(".", "").Replace("-", " ")
+    $s = [Regex]::Replace($s, "\([^)]*\)", "")
+    $s = [Regex]::Replace($s, "[^\p{L}\p{N}\s]", " ")
+    return [Regex]::Replace($s, "\s+", " ").Trim()
+}
+
+function Get-AlbumScore($t, [string]$q) {
+    $a = ("" + $t.album).ToLowerInvariant().Trim()
+    $title = ("" + $t.title).ToLowerInvariant()
+    $ql = ("" + $q).ToLowerInvariant()
+    $spam = @("best of","all time","world music","greatest","collection","top 10","top 20","top 50","top 100","jukebox","evergreen","superhit","non stop","valentine","monsoon","sadabahar","india tour","tour hits","unwind","rewind","essentials","tribute","most played","chartbuster")
+    $score = 40
+    $isComp = $a.EndsWith(" hits") -or $a.Contains(" hits ")
+    foreach ($w in $spam) { if ($a.Contains($w)) { $isComp = $true; break } }
+    if ($isComp) { $score = -75 }
+    if (-not ($ql.Contains("lofi") -or $ql.Contains("slowed") -or $ql.Contains("remix") -or $ql.Contains("instrumental") -or $ql.Contains("flute"))) {
+        if ($title.Contains("lofi") -or $title.Contains("slowed") -or $title.Contains("reverb") -or $title.Contains("karaoke") -or $title.Contains("instrumental") -or $title.Contains("flute") -or $title.Contains("unplugged")) { $score -= 55 }
+    }
+    $m = [Regex]::Match($title, '\(from\s*["'']([^"'')]+)')
+    if ($m.Success -and $m.Groups[1].Value.Length -ge 3) {
+        if ($a.Contains($m.Groups[1].Value.Trim())) { $score += 65 } else { $score -= 65 }
+    }
+    if ($a.Contains("original motion picture") -or ($a -and $title.Contains($a))) { $score += 24 }
+    if ($ql) {
+        $normT = [Regex]::Replace($title.Split('(')[0], '[^\p{L}\p{N}]', '')
+        $normQ = [Regex]::Replace($ql, '[^\p{L}\p{N}]', '')
+        if ($normQ -and $normT -eq $normQ) { $score += 120 }
+        elseif ($title.Contains($ql)) { $score += 80 }
+        if ($a -eq $ql -or ("" + $t.artist).ToLowerInvariant().Contains($ql)) { $score += 45 }
+    }
+    return $score
+}
+
+function Parse-SaavnItem($item) {
+    $enc = "" + $item.more_info.encrypted_media_url
+    if (-not $enc) { $enc = "" + $item.encrypted_media_url }
+    $supports320 = -not (("" + $item.more_info.'320kbps').ToLowerInvariant() -eq "false")
+    $stream = Decrypt-SaavnUrl $enc $(if ($supports320) { "_320.mp4" } else { "_160.mp4" })
+    if (-not $stream) { return $null }
+    $dur = 195
+    if ($item.more_info.duration) { $dur = [int]$item.more_info.duration }
+    if ($dur -gt 0 -and $dur -lt 60) { return $null }
+    $img = (("" + $item.image) -replace "^http://", "https://" -replace "-150x150", "-500x500" -replace "_150x150", "_500x500" -replace "50x50", "500x500")
+    $artists = ($item.more_info.artistMap.primary_artists | ForEach-Object { $_.name }) -join ", "
+    if (-not $artists) { $artists = "" + $item.subtitle }
+    $album = "" + $item.more_info.album
+    if (-not $album) { $album = "" + $item.title }
+    $s160 = Decrypt-SaavnUrl $enc "_160.mp4"
+    $s96 = Decrypt-SaavnUrl $enc "_96.mp4"
+    return [PSCustomObject]@{
+        id = "saavn_$($item.id)"
+        title = "" + $item.title
+        artist = $artists
+        album = $album
+        artworkUri = $img
+        streamUrl = $stream
+        fallbackUrls = @($s160, $s96) | Where-Object { $_ -and $_ -ne $stream }
+        durationSec = $dur
+        durationStr = "{0}:{1:D2}" -f [math]::Floor($dur / 60), ($dur % 60)
     }
 }
 
@@ -39,7 +103,6 @@ $http.Start()
 $client = [System.Net.Http.HttpClient]::new()
 $client.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/122.0.0.0 Safari/537.36")
 
-# Find Edge or Chrome for dedicated borderless app window mode
 $browserExe = @(
     "$env:ProgramFiles(x86)\Microsoft\Edge\Application\msedge.exe",
     "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe",
@@ -86,29 +149,67 @@ while ($http.IsListening) {
         elseif ($path -eq "/api/saavn") {
             $rawQ = if ($req.QueryString["q"]) { $req.QueryString["q"] } else { "" }
             $q = [Uri]::EscapeDataString($rawQ)
-            $apiUrl = "https://www.jiosaavn.com/api.php?__call=search.getResults&q=$q&_format=json&_marker=0&api_version=4&ctx=android&n=20&p=1"
-            $jsonStr = $client.GetStringAsync($apiUrl).Result
-            $parsed = $jsonStr | ConvertFrom-Json
-            $tracks = @()
-            foreach ($item in $parsed.results) {
-                $stream = Decrypt-SaavnUrl $item.more_info.encrypted_media_url
-                if (-not $stream) { continue }
-                $img = ($item.image -replace "^http://", "https://" -replace "150x150", "500x500")
-                $artists = ($item.more_info.artistMap.primary_artists | ForEach-Object { $_.name }) -join ", "
-                if (-not $artists) { $artists = $item.subtitle }
-                $dur = 195
-                if ($item.more_info.duration) { $dur = [int]$item.more_info.duration }
-                $tracks += [PSCustomObject]@{
-                    id = "saavn_$($item.id)"
-                    title = $item.title
-                    artist = $artists
-                    artworkUri = $img
-                    streamUrl = $stream
-                    durationSec = $dur
-                    durationStr = "{0}:{1:D2}" -f [math]::Floor($dur / 60), ($dur % 60)
+            $all = @()
+            foreach ($p in @(1, 2)) {
+                try {
+                    $apiUrl = "https://www.jiosaavn.com/api.php?__call=search.getResults&q=$q&_format=json&_marker=0&api_version=4&ctx=android&n=30&p=$p"
+                    $parsed = ($client.GetStringAsync($apiUrl).Result | ConvertFrom-Json)
+                    foreach ($item in $parsed.results) {
+                        $obj = Parse-SaavnItem $item
+                        if ($obj) { $all += $obj }
+                    }
+                } catch {}
+            }
+            $byKey = @{}
+            $keys = New-Object System.Collections.Generic.List[string]
+            foreach ($t in $all) {
+                $k = [Regex]::Replace(($t.title.ToLowerInvariant() -split "\(from")[0], "[^\p{L}\p{N}]", "")
+                if (-not $byKey.ContainsKey($k)) {
+                    $byKey[$k] = $t
+                    $keys.Add($k)
+                } elseif ((Get-AlbumScore $t $rawQ) -gt (Get-AlbumScore $byKey[$k] $rawQ)) {
+                    $byKey[$k] = $t
                 }
             }
-            $outJson = (@{ tracks = $tracks } | ConvertTo-Json -Depth 6 -Compress)
+            $tracks = $keys | ForEach-Object { $byKey[$_] } | Sort-Object { -(Get-AlbumScore $_ $rawQ) }
+            $outJson = (@{ tracks = @($tracks) } | ConvertTo-Json -Depth 6 -Compress)
+            $bytes = [System.Text.Encoding]::UTF8.GetBytes($outJson)
+            $resp.ContentType = "application/json"
+            $resp.ContentLength64 = $bytes.Length
+            $resp.OutputStream.Write($bytes, 0, $bytes.Length)
+        }
+        elseif ($path -eq "/api/artist") {
+            $rawName = if ($req.QueryString["name"]) { $req.QueryString["name"] } else { "" }
+            $q = [Uri]::EscapeDataString($rawName)
+            $tNorm = Normalize-ArtistToken $rawName
+            $portrait = ""
+            $songs = @()
+            try {
+                $aRes = ($client.GetStringAsync("https://www.jiosaavn.com/api.php?__call=search.getArtistResults&q=$q&_format=json&_marker=0&api_version=4&ctx=android&n=8&p=1").Result | ConvertFrom-Json)
+                foreach ($ar in $aRes.results) {
+                    if ((Normalize-ArtistToken $ar.name) -eq $tNorm) {
+                        $img = (("" + $ar.image) -replace "^http://", "https://" -replace "_50x50", "_500x500" -replace "150x150", "500x500")
+                        if ($img.Contains("/artists/") -and -not $img.Contains("artist-default")) { $portrait = $img }
+                        break
+                    }
+                }
+            } catch {}
+            if (-not $portrait) {
+                try {
+                    $dz = ($client.GetStringAsync("https://api.deezer.com/search/artist?q=$q&limit=5").Result | ConvertFrom-Json)
+                    foreach ($d in $dz.data) {
+                        if ((Normalize-ArtistToken $d.name) -eq $tNorm -and $d.picture_xl) { $portrait = $d.picture_xl; break }
+                    }
+                } catch {}
+            }
+            try {
+                $sRes = ($client.GetStringAsync("https://www.jiosaavn.com/api.php?__call=search.getResults&q=$q&_format=json&_marker=0&api_version=4&ctx=android&n=30&p=1").Result | ConvertFrom-Json)
+                foreach ($item in $sRes.results) {
+                    $obj = Parse-SaavnItem $item
+                    if ($obj) { $songs += $obj }
+                }
+            } catch {}
+            $outJson = (@{ name = $rawName; portraitUri = $portrait; songs = @($songs) } | ConvertTo-Json -Depth 6 -Compress)
             $bytes = [System.Text.Encoding]::UTF8.GetBytes($outJson)
             $resp.ContentType = "application/json"
             $resp.ContentLength64 = $bytes.Length
@@ -128,11 +229,7 @@ while ($http.IsListening) {
             $rawA = if ($req.QueryString["artist"]) { $req.QueryString["artist"] } else { "" }
             $t = [Uri]::EscapeDataString($rawT)
             $a = [Uri]::EscapeDataString($rawA)
-            try {
-                $jsonStr = $client.GetStringAsync("https://lrclib.net/api/get?track_name=$t&artist_name=$a").Result
-            } catch {
-                $jsonStr = "{}"
-            }
+            try { $jsonStr = $client.GetStringAsync("https://lrclib.net/api/get?track_name=$t&artist_name=$a").Result } catch { $jsonStr = "{}" }
             $bytes = [System.Text.Encoding]::UTF8.GetBytes($jsonStr)
             $resp.ContentType = "application/json"
             $resp.ContentLength64 = $bytes.Length
@@ -142,20 +239,16 @@ while ($http.IsListening) {
             $target = $req.QueryString["url"]
             $msg = [System.Net.Http.HttpRequestMessage]::new([System.Net.Http.HttpMethod]::Get, $target)
             if ($req.Headers["Range"]) { $msg.Headers.TryAddWithoutValidation("Range", $req.Headers["Range"]) | Out-Null }
-            $up = $client.SendAsync($msg).Result
+            $up = $client.SendAsync($msg, [System.Net.Http.HttpCompletionOption]::ResponseHeadersRead).Result
             $resp.StatusCode = [int]$up.StatusCode
             $resp.ContentType = $up.Content.Headers.ContentType.ToString()
             $resp.Headers.Add("Accept-Ranges", "bytes")
-            if ($up.Content.Headers.ContentRange) {
-                $resp.Headers.Add("Content-Range", $up.Content.Headers.ContentRange.ToString())
-            }
-            $bytes = $up.Content.ReadAsByteArrayAsync().Result
-            $resp.ContentLength64 = $bytes.Length
-            $resp.OutputStream.Write($bytes, 0, $bytes.Length)
+            if ($up.Content.Headers.ContentRange) { $resp.Headers.Add("Content-Range", $up.Content.Headers.ContentRange.ToString()) }
+            $stream = $up.Content.ReadAsStreamAsync().Result
+            $stream.CopyTo($resp.OutputStream)
+            $stream.Dispose()
         }
-        else {
-            $resp.StatusCode = 404
-        }
+        else { $resp.StatusCode = 404 }
         $resp.Close()
     } catch {}
 }

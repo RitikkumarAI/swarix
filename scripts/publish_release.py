@@ -60,7 +60,7 @@ def main():
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
     repo = os.environ.get("GITHUB_REPOSITORY", "RitikkumarAI/swarix")
     gradle_code, gradle_name = read_gradle_version()
-    default_tag = f"v{gradle_name}" if gradle_name else "v3.15"
+    default_tag = f"v{gradle_name}" if gradle_name else "v3.16"
     tag = os.environ.get("RELEASE_TAG") or default_tag
     name = f"Swarix Music Player {tag} (Official Multi-Platform)"
 

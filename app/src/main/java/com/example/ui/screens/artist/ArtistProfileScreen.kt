@@ -121,7 +121,8 @@ fun ArtistProfileScreen(
         artistArtworkUri
     ) {
         val current = value
-        if (current.isBlank() || current.contains("150x150") || current.contains("wikimedia") || current.contains("unsplash")) {
+        val isVerifiedFace = current.contains("/artists/") || current.contains("/images/artist/")
+        if (current.isBlank() || !isVerifiedFace || current.contains("150x150") || current.contains("50x50") || current.contains("wikimedia") || current.contains("unsplash")) {
             val hd = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 com.example.data.remote.JioSaavnService.resolveArtistPortrait(artistName)
             }

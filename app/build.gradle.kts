@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.swarix.musply"
     minSdk = 26
     targetSdk = 36
-    versionCode = 36
-    versionName = "3.15"
+    versionCode = 37
+    versionName = "3.16"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

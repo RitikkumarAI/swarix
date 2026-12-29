@@ -66,6 +66,12 @@ object JioSaavnService {
     private const val ARTIST_CACHE_TTL_MS = 10 * 60 * 1000L
 
     private val client = OkHttpClient.Builder()
+        .dns(object : okhttp3.Dns {
+            override fun lookup(hostname: String): List<java.net.InetAddress> {
+                return java.net.InetAddress.getAllByName(hostname)
+                    .sortedBy { if (it is java.net.Inet4Address) 0 else 1 }
+            }
+        })
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(12, TimeUnit.SECONDS)
         .build()
@@ -96,7 +102,7 @@ object JioSaavnService {
         if (portraitInitialized) return
         portraitInitialized = true
         val appCtx = context.applicationContext
-        val cacheFile = File(appCtx.filesDir, "artist_portraits.json")
+        val cacheFile = File(appCtx.filesDir, "artist_portraits_v2.json")
         portraitCacheFile = cacheFile
         if (cacheFile.exists()) {
             try {
@@ -163,10 +169,88 @@ object JioSaavnService {
             .replace("http://", "https://")
             .replace("-150x150", "-500x500")
             .replace("_150x150", "_500x500")
+            .replace("-50x50", "-500x500")
+            .replace("_50x50", "_500x500")
             .replace("150x150", "500x500")
             .replace("50x50", "500x500")
             .replace("/250x250-", "/1000x1000-")
             .replace("/500x500-", "/1000x1000-")
+    }
+
+    private fun normalizeArtistToken(name: String): String {
+        return name.lowercase()
+            .replace("&", " ")
+            .replace(" and ", " ")
+            .replace(".", "")
+            .replace("-", " ")
+            .replace(Regex("\\(.*?\\)"), "")
+            .replace(Regex("[^\\p{L}\\p{N}\\s]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+    }
+
+    private fun isGenericCompilationAlbum(albumName: String): Boolean {
+        val a = albumName.lowercase().trim()
+        val spamTokens = listOf(
+            "best of", "all time", "world music", "greatest", "collection",
+            "top 10", "top 20", "top 25", "top 50", "top 100", "jukebox", "evergreen",
+            "superhit", "non stop", "non-stop", "valentine", "monsoon", "sadabahar",
+            "hits of", "ultimate love", "special", "india tour", "tour hits",
+            "unwind", "rewind", "essentials", "tribute", "most played", "chartbuster"
+        )
+        return spamTokens.any { a.contains(it) } || a.endsWith(" hits") || a.contains(" hits ")
+    }
+
+    internal fun albumAuthenticityScore(song: SongEntity, query: String = ""): Int {
+        var score = 0
+        val album = song.album.lowercase()
+        val title = song.title.lowercase()
+        val q = query.lowercase().trim()
+        val wantsRemixOrLofi = q.contains("lofi") || q.contains("lo-fi") ||
+            q.contains("remix") || q.contains("slowed") || q.contains("mashup") ||
+            q.contains("reverb") || q.contains("instrumental") || q.contains("flute") || q.contains("unplugged")
+
+        if (isGenericCompilationAlbum(album)) score -= 75 else score += 40
+        if (!wantsRemixOrLofi && (title.contains("lofi") || title.contains("lo-fi") || title.contains("slowed") ||
+                title.contains("reverb") || title.contains("mashup") ||
+                title.contains("karaoke") || title.contains("instrumental") ||
+                title.contains("flute") || title.contains("unplugged"))) {
+            score -= 55
+        }
+        val fromMatch = Regex("\\(from\\s*[\"“']([^\"”')]+)").find(title)
+        if (fromMatch != null) {
+            val filmName = fromMatch.groupValues[1].trim()
+            if (filmName.length >= 3) {
+                if (album.contains(filmName)) score += 65 else score -= 65
+            }
+        }
+        if (album.contains("original motion picture") ||
+            album.equals(song.title, ignoreCase = true) ||
+            (album.isNotBlank() && song.title.contains(song.album, ignoreCase = true))) {
+            score += 24
+        }
+        if (song.artworkUri.contains("500x500") || song.artworkUri.contains("1000x1000")) score += 10
+        if (song.playCount > 100) score += 15
+        if (q.isNotBlank()) {
+            val cleanTitleKey = normSongDedupKey(title)
+            val cleanQKey = normSongDedupKey(q)
+            if (cleanQKey.isNotEmpty() && cleanTitleKey == cleanQKey) score += 120
+            else if (title.contains(q)) score += 80
+            if (song.artist.lowercase().contains(q) || album == q) score += 45
+            val hay = "$title ${song.artist.lowercase()} $album"
+            val matchedWords = q.split(Regex("\\s+")).count { it.length >= 2 && hay.contains(it) }
+            score += matchedWords * 12
+        }
+        return score
+    }
+
+    private fun normSongDedupKey(title: String): String {
+        return title.lowercase()
+            .substringBefore("(from")
+            .substringBefore("[from")
+            .substringBefore(" - from")
+            .replace(Regex("[^\\p{L}\\p{N}]"), "")
+            .trim()
     }
 
     fun decryptMediaUrl(encryptedUrl: String, preferredBitrate: String = "320"): String {
@@ -265,20 +349,26 @@ object JioSaavnService {
         }
 
         val combined = mutableListOf<SongEntity>()
-        val seenIds = mutableSetOf<String>()
+        val bestByTitleKey = LinkedHashMap<String, SongEntity>()
 
         fun addUnique(list: List<SongEntity>) {
             for (s in list) {
-                if (seenIds.add(s.id)) {
-                    combined.add(s)
+                val tKey = normSongDedupKey(s.title)
+                val key = if (tKey.isNotBlank()) "$tKey|${s.artist.lowercase().split(",", "&").firstOrNull()?.trim().orEmpty().take(12)}" else s.id
+                val existing = bestByTitleKey[key]
+                if (existing == null || albumAuthenticityScore(s, cleanQ) > albumAuthenticityScore(existing, cleanQ)) {
+                    bestByTitleKey[key] = s
                 }
             }
         }
 
         coroutineScope {
             val primaryP1Deferred = async { fetchPrimaryResults(cleanQ, cleanQ, minOf(limit, 50), page) }
-            val page2Deferred = if (limit > 30 && page == 1) {
+            val page2Deferred = if (limit > 25 && page == 1) {
                 async { fetchPrimaryResults(cleanQ, cleanQ, 40, 2) }
+            } else null
+            val albumDeferred = if (page == 1) {
+                async { fetchAlbumMatchingTracks(cleanQ) }
             } else null
             val audiusDeferred = if (page == 1) {
                 async { fetchAudiusTracks(cleanQ, limit = 12) }
@@ -286,31 +376,34 @@ object JioSaavnService {
 
             addUnique(primaryP1Deferred.await())
             page2Deferred?.await()?.let { addUnique(it) }
+            albumDeferred?.await()?.let { addUnique(it) }
 
-            // Movie / Album + Apple/iTunes bridge fallback when direct JioSaavn search yields few tracks
-            if (combined.size < 20 && page == 1) {
-                val albumDeferred = async { fetchAlbumMatchingTracks(cleanQ) }
+            // Apple/iTunes bridge fallback when direct JioSaavn search yields few tracks
+            if (bestByTitleKey.size < 18 && page == 1) {
                 val itunesGlobalDeferred = async {
                     val usHits = fetchItunesSearchSongs(cleanQ, country = "US", limit = 10)
-                    val inHits = fetchItunesSearchSongs(cleanQ, country = "IN", limit = 8)
-                    (usHits + inHits)
+                    val inHits = fetchItunesSearchSongs(cleanQ, country = "IN", limit = 10)
+                    (inHits + usHits)
                         .distinctBy { it.title.lowercase() }
-                        .take(10)
+                        .take(12)
                         .map { track -> async { resolveSingleItunesTrackToJioSaavn(track) } }
                         .awaitAll()
                         .filter { !it.id.startsWith("itunes_") && !it.contentUri.contains("audio-ssl.itunes.apple.com") }
                 }
-                addUnique(albumDeferred.await())
                 addUnique(itunesGlobalDeferred.await())
             }
 
             // Append Audius indie/electronic/remix full-length tracks if needed or complementary
             audiusDeferred?.await()?.let { audiusList ->
-                if (combined.size < limit) {
+                if (bestByTitleKey.size < limit) {
                     addUnique(audiusList)
                 }
             }
         }
+
+        combined.addAll(
+            bestByTitleKey.values.sortedByDescending { albumAuthenticityScore(it, cleanQ) }
+        )
 
         if (combined.isNotEmpty()) {
             if (searchCache.size > 80) searchCache.clear()
@@ -617,31 +710,27 @@ object JioSaavnService {
             }
         }
 
-        val allSongs = mutableListOf<SongEntity>()
-        val seenIds = mutableSetOf<String>()
-        val seenTitleKeys = mutableSetOf<String>()
+        val bestSongsByTitle = LinkedHashMap<String, SongEntity>()
         val albumsList = mutableListOf<RemoteArtistAlbum>()
         val playlistsList = mutableListOf<RemoteArtistPlaylist>()
         var artistArtwork = ""
 
-        fun normTitleKey(t: String): String {
-            return t.lowercase()
-                .substringBefore("(from")
-                .substringBefore("[from")
-                .replace(Regex("[^\\p{L}\\p{N}]"), "")
-                .trim()
-        }
+        fun normTitleKey(t: String): String = normSongDedupKey(t)
 
         fun matchesArtistCredit(credit: String, target: String): Boolean {
             if (credit.contains(target, ignoreCase = true)) return true
-            val tokens = target.lowercase().split(" ").filter { it.length >= 3 }
-            return tokens.isNotEmpty() && tokens.all { credit.lowercase().contains(it) }
+            val normTarget = normalizeArtistToken(target)
+            if (normTarget.isNotBlank() && normalizeArtistToken(credit).contains(normTarget)) return true
+            val tokens = normTarget.split(" ").filter { it.length >= 2 }
+            return tokens.isNotEmpty() && tokens.all { normalizeArtistToken(credit).contains(it) }
         }
 
         fun addSongUnique(song: SongEntity) {
             val tKey = normTitleKey(song.title)
-            if (seenIds.add(song.id) && (tKey.isBlank() || seenTitleKeys.add(tKey))) {
-                allSongs.add(song)
+            val key = tKey.ifBlank { song.id }
+            val existing = bestSongsByTitle[key]
+            if (existing == null || albumAuthenticityScore(song, cleanName) > albumAuthenticityScore(existing, cleanName)) {
+                bestSongsByTitle[key] = song
             }
         }
 
@@ -658,11 +747,18 @@ object JioSaavnService {
                 fetchPrimaryResults(cleanName, cleanName, 40, 2)
                     .filter { matchesArtistCredit(it.artist, cleanName) }
             }
+            val directP3Deferred = async {
+                fetchPrimaryResults(cleanName, cleanName, 40, 3)
+                    .filter { matchesArtistCredit(it.artist, cleanName) }
+            }
 
             val bestArtist = jioArtistDeferred.await()
             if (bestArtist != null) {
                 artistArtwork = bestArtist.second
                 val pageDetails = fetchJioSaavnArtistPageDetails(bestArtist.first, cleanName, page = 0)
+                if (pageDetails.artworkUri.contains("/artists/") && !pageDetails.artworkUri.contains("artist-default")) {
+                    artistArtwork = pageDetails.artworkUri
+                }
                 pageDetails.songs.forEach { addSongUnique(it) }
                 albumsList.addAll(pageDetails.albums)
                 pageDetails.albums.flatMap { it.tracks }.forEach { addSongUnique(it) }
@@ -672,6 +768,7 @@ object JioSaavnService {
 
             directP1Deferred.await().forEach { addSongUnique(it) }
             directP2Deferred.await().forEach { addSongUnique(it) }
+            directP3Deferred.await().forEach { addSongUnique(it) }
 
             val publicPlaylists = publicPlaylistsDeferred.await()
             playlistsList.addAll(publicPlaylists)
@@ -681,7 +778,7 @@ object JioSaavnService {
             val iTunesTracks = iTunesTracksDeferred.await()
             val unresolvedForBridge = iTunesTracks.filter { track ->
                 val tKey = normTitleKey(track.title)
-                tKey.isNotBlank() && !seenTitleKeys.contains(tKey)
+                tKey.isNotBlank() && !bestSongsByTitle.containsKey(tKey)
             }
 
             // Resolve full-length 320kbps JioSaavn / Audius streams in bounded batches;
@@ -697,10 +794,11 @@ object JioSaavnService {
             }
 
             // Include iTunes albums if albums list is sparse
+            val allSongsSnapshot = bestSongsByTitle.values.toList()
             val iTunesAlbums = iTunesAlbumsDeferred.await()
             for (ialb in iTunesAlbums) {
                 if (albumsList.none { it.title.equals(ialb.title, ignoreCase = true) }) {
-                    val matchingTracks = allSongs.filter {
+                    val matchingTracks = allSongsSnapshot.filter {
                         it.album.equals(ialb.title, ignoreCase = true) ||
                             it.album.contains(ialb.title, ignoreCase = true)
                     }
@@ -708,6 +806,7 @@ object JioSaavnService {
                 }
             }
         }
+        val allSongs = bestSongsByTitle.values.sortedByDescending { albumAuthenticityScore(it, cleanName) }
 
         // Build fallback curated artist playlists if public JioSaavn playlist search returned few/none
         if (playlistsList.isEmpty() && allSongs.isNotEmpty()) {
@@ -833,12 +932,9 @@ object JioSaavnService {
             .replace(Regex("[^\\p{L}\\p{N}]"), "")
         val artistFirstWord = mainArtist.split(" ").firstOrNull().orEmpty()
 
-        val match = candidates.firstOrNull { cand ->
+        val filtered = candidates.filter { cand ->
             val ct = cand.title.lowercase()
-            val normCand = ct.substringBefore("(from")
-                .substringBefore("[from")
-                .substringBefore(" - from")
-                .replace(Regex("[^\\p{L}\\p{N}]"), "")
+            val normCand = normSongDedupKey(ct)
             val fullLengthOk = cand.durationMs <= 0L || cand.durationMs >= 60_000L
             val junkVersion = ct.contains("instrumental") || ct.contains("karaoke") ||
                 ct.contains("mashup") || ct.contains("8d audio") || ct.contains("ringtone") ||
@@ -850,6 +946,11 @@ object JioSaavnService {
             fullLengthOk && !junkVersion && artistOk &&
                 (normCand == normItunesTitle ||
                     (normItunesTitle.length >= 4 && normCand.startsWith(normItunesTitle) && normCand.length <= normItunesTitle.length + 14))
+        }
+        val match = filtered.maxByOrNull { cand ->
+            var s = albumAuthenticityScore(cand, queryWithArtist)
+            if (albumClean.isNotBlank() && cand.album.contains(albumClean, ignoreCase = true)) s += 35
+            s
         }
 
         if (match != null && match.contentUri.isNotBlank() && !match.contentUri.contains("audio-ssl.itunes.apple.com")) {
@@ -892,11 +993,13 @@ object JioSaavnService {
                 if (!resp.isSuccessful) return null
                 val json = parseCleanJsonObject(resp.body?.string().orEmpty()) ?: return null
                 val results = json.optJSONArray("results") ?: return null
-                // Prefer exact solo artist name over compound multi-artist strings
+                val targetNorm = normalizeArtistToken(artistName)
+                // Prefer exact solo artist match (ignoring punctuation like A.R. Rahman, Vishal-Shekhar)
                 for (i in 0 until results.length()) {
                     val obj = results.optJSONObject(i) ?: continue
                     val name = cleanHtml(obj.optString("name", ""))
-                    if (name.equals(artistName, ignoreCase = true)) {
+                    val norm = normalizeArtistToken(name)
+                    if (name.equals(artistName, ignoreCase = true) || (targetNorm.isNotBlank() && norm == targetNorm)) {
                         val id = obj.optString("id", "")
                         val img = upgradePortraitResolution(obj.optString("image", ""))
                         if (id.isNotBlank()) return id to img
@@ -920,7 +1023,7 @@ object JioSaavnService {
         val playlists = mutableListOf<RemoteArtistPlaylist>()
         var artUri = ""
         try {
-            val url = "$BASE_URL?__call=artist.getArtistPageDetails&artistId=$artistId&n_song=50&n_album=15&page=$page&_format=json&_marker=0&api_version=4&ctx=web6dot0"
+            val url = "$BASE_URL?__call=artist.getArtistPageDetails&artistId=$artistId&n_song=80&n_album=20&page=$page&_format=json&_marker=0&api_version=4&ctx=web6dot0"
             val req = Request.Builder()
                 .url(url)
                 .addHeader("User-Agent", CHROME_UA)
@@ -1518,21 +1621,31 @@ object JioSaavnService {
             artistPortraitCache[key]?.let { if (it.isNotBlank()) return@withContext it }
 
             var resolved = ""
-            // 1. Prefer Deezer XL/Big Artist Portraits (1000x1000 / 500x500 clean studio face photos)
-            resolved = fetchDeezerArtistPortrait(clean)
-
-            // 2. JioSaavn Artist API (500x500)
-            if (resolved.isBlank()) {
-                val jio = findBestJioSaavnArtist(clean)?.second.orEmpty()
-                if (jio.isNotBlank() && !jio.contains("artist-default") && !jio.contains("default-artist")) {
-                    resolved = upgradePortraitResolution(jio)
-                }
+            // 1. Prefer verified JioSaavn official /artists/ portrait (500x500 — accurate for Bollywood, Haryanvi & Punjabi singers)
+            val jio = findBestJioSaavnArtist(clean)?.second.orEmpty()
+            if (jio.isNotBlank() && jio.contains("/artists/") &&
+                !jio.contains("artist-default") && !jio.contains("default-artist")
+            ) {
+                resolved = upgradePortraitResolution(jio)
             }
 
-            // 3. Fallback to singer's primary JioSaavn top track artwork
+            // 2. High-res 1000x1000 Deezer portrait ONLY with strict exact/normalized artist name verification
+            val deezer = fetchDeezerArtistPortrait(clean)
+            if (deezer.isNotBlank()) {
+                // Use Deezer 1000x1000 when JioSaavn lacked an official /artists/ portrait
+                // OR upgrade global/international stars when Deezer verified high-fan match exists
+                if (resolved.isBlank()) {
+                    resolved = deezer
+                }
+            } else if (resolved.isBlank() && jio.isNotBlank() && !jio.contains("artist-default")) {
+                resolved = upgradePortraitResolution(jio)
+            }
+
+            // 3. Fallback to singer's authentic top song/single cover if neither artist directory has a headshot
             if (resolved.isBlank()) {
-                val track = fetchPrimaryResults(clean, clean, 5, 1)
-                    .firstOrNull { it.artist.contains(clean, ignoreCase = true) && it.artworkUri.isNotBlank() }
+                val track = fetchPrimaryResults(clean, clean, 8, 1)
+                    .filter { it.artist.contains(clean, ignoreCase = true) && it.artworkUri.isNotBlank() }
+                    .maxByOrNull { albumAuthenticityScore(it, clean) }
                 if (track != null) resolved = upgradePortraitResolution(track.artworkUri)
             }
 
@@ -1550,7 +1663,7 @@ object JioSaavnService {
     private fun fetchDeezerArtistPortrait(artistName: String): String {
         return try {
             val encoded = URLEncoder.encode(artistName, "UTF-8")
-            val url = "https://api.deezer.com/search/artist?q=$encoded&limit=3"
+            val url = "https://api.deezer.com/search/artist?q=$encoded&limit=5"
             val req = Request.Builder()
                 .url(url)
                 .addHeader("Accept", "application/json")
@@ -1559,8 +1672,15 @@ object JioSaavnService {
                 if (!resp.isSuccessful) return ""
                 val json = parseCleanJsonObject(resp.body?.string().orEmpty()) ?: return ""
                 val data = json.optJSONArray("data") ?: return ""
+                val targetNorm = normalizeArtistToken(artistName)
+                val targetTokens = targetNorm.split(" ").filter { it.length >= 2 }
                 for (i in 0 until data.length()) {
                     val obj = data.optJSONObject(i) ?: continue
+                    val candName = obj.optString("name", "")
+                    val candNorm = normalizeArtistToken(candName)
+                    val strictMatch = candNorm == targetNorm ||
+                        (targetTokens.size >= 2 && targetTokens.all { candNorm.contains(it) } && candNorm.length <= targetNorm.length + 8)
+                    if (!strictMatch) continue
                     val pic = obj.optString("picture_xl", "")
                         .ifBlank { obj.optString("picture_big", "") }
                         .ifBlank { obj.optString("picture_medium", "") }

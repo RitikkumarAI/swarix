@@ -1300,9 +1300,11 @@ fun ArtistAvatarCircle(
         }
     }
     val portraitUrl by produceState(initialValue = cleanInitial, artistName, cleanInitial) {
+        val isVerifiedFacePortrait = cleanInitial.contains("/artists/") || cleanInitial.contains("/images/artist/")
         val isLowResOrBlank = cleanInitial.isBlank() ||
             cleanInitial.contains("150x150") ||
-            cleanInitial.contains("50x50")
+            cleanInitial.contains("50x50") ||
+            !isVerifiedFacePortrait
         if (isLowResOrBlank) {
             val resolved = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 com.example.data.remote.JioSaavnService.resolveArtistPortrait(artistName)
