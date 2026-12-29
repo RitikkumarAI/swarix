@@ -1,8 +1,8 @@
 {
-  "versionCode": 35,
-  "versionName": "3.14",
-  "releaseTitle": "Swarix v3.14 – 8K Float Studio DSP, Smooth Bluetooth A2DP Audio, Controllable Bass Heavy Tone Studio & Seamless Track Sync",
-  "changelog": "1. Zero-Glitch Bluetooth & Speaker Audio Engine: Upgraded playback buffering (45s–120s), disabled forced Sonic pitch/spatial coloration, and moved AI DJ TTS strictly to USAGE_MEDIA so Bluetooth speakers never drop to muffled call mode or stutter\n2. 8K Ultra Float DynamicsProcessing DSP: Replaced conflicting legacy EQ+BassBoost effects with 32-bit floating-point 10-band DynamicsProcessing + soft-knee -0.6 dBFS studio limiter & automatic anti-clipping pre-gain\n3. Controllable Bass Heavy & Master Tone Studio: Independently tune Sub-Bass / Punch, Vocal Clarity (500Hz–2kHz), and 8K Air / Treble right inside Bass Heavy or any preset while keeping natural vocal clarity\n4. Seamless Track Sync: Renamed dual-deck overlap cleanly to Seamless Track Sync with smooth dual-deck handoff on Bluetooth & wired outputs",
-  "apkUrl": "https://github.com/RitikkumarAI/swarix/releases/download/v3.14/swarix.apk",
-  "releasePageUrl": "https://github.com/RitikkumarAI/swarix/releases/tag/v3.14"
+  "versionCode": 36,
+  "versionName": "3.15",
+  "releaseTitle": "Swarix v3.15 – Luxury Obsidian-Gold Desktop UI (macOS Native & Windows), Signature Peeking-Vinyl Mobile Playback, Inline Queue & Live Synced Lyrics",
+  "changelog": "1. Signature Mobile Playback UI Redesign: Luxury rounded-square cover art with peeking spinning vinyl, centered symmetrical champagne-gold spectrum waveform, gold-ring Play/Pause button, clean 8K Ultra / DSP / Bass badges & Queue/EQ/Lyrics/Share/Device dock\n2. Inline Up Next, Song Radio, More Like This & Synced Lyrics: Seamless segmented tabs right inside Now Playing with Smart Match toggle, animated active lyric bars, A^A font cycler, and floating Obsidian-Gold mini player\n3. Native macOS Desktop App (Swarix.app + DMG): Compiled universal Apple Silicon/Intel Cocoa + WKWebView app installed directly in Applications with frameless Obsidian-Gold 3-column Spotify-class UI and local DES/Range proxy\n4. Standalone Windows Desktop App (swarix.exe / Launch-Swarix.vbs): Borderless desktop app with local .NET proxy, 320kbps live multi-source search, Web Audio 10-band EQ + Bass Heavy Tone Studio, and live synced LRCLIB lyrics",
+  "apkUrl": "https://github.com/RitikkumarAI/swarix/releases/download/v3.15/swarix.apk",
+  "releasePageUrl": "https://github.com/RitikkumarAI/swarix/releases/tag/v3.15"
 }

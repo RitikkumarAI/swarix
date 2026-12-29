@@ -754,7 +754,9 @@ fun SwarixApp(mainViewModel: MainViewModel) {
                 val userTasteProfile by mainViewModel.userTasteProfile.collectAsStateWithLifecycle()
                 val personalizationEnabled by mainViewModel.personalizationEnabled.collectAsStateWithLifecycle()
                 val soundstageMode by mainViewModel.soundstageMode.collectAsStateWithLifecycle()
+                val queue by mainViewModel.queue.collectAsStateWithLifecycle()
                 val queueIndex by mainViewModel.queueIndex.collectAsStateWithLifecycle()
+                val smartAutoplayEnabled by mainViewModel.smartAutoplayEnabled.collectAsStateWithLifecycle()
                 val sessionHistorySnapshot = remember(currentSong?.id, queueIndex) {
                     mainViewModel.playerManager.getSessionHistory()
                 }
@@ -851,7 +853,12 @@ fun SwarixApp(mainViewModel: MainViewModel) {
                         scope.launch {
                             snackbarHostState.showSnackbar("Soundstage locked to: $mode")
                         }
-                    }
+                    },
+                    queue = queue,
+                    queueIndex = queueIndex,
+                    smartAutoplayEnabled = smartAutoplayEnabled,
+                    onToggleSmartAutoplay = { mainViewModel.setSmartAutoplayEnabled(it) },
+                    onRemoveFromQueue = { mainViewModel.removeFromQueue(it) }
                 )
             }
 
