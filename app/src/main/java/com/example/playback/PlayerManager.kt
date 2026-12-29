@@ -50,7 +50,7 @@ class PlayerManager private constructor(private val context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var progressJob: Job? = null
 
-    // Primary and standby Media3 ExoPlayer decks enabling genuine Apple Music dual-deck overlap
+    // Primary and standby Media3 ExoPlayer decks enabling genuine dual-deck Seamless Track Sync overlap
     private var activeDeck: ExoPlayer = MusicPlayerInitializer.createExoPlayer(context)
     private var standbyDeck: ExoPlayer? = null
 
@@ -1387,7 +1387,7 @@ class PlayerManager private constructor(private val context: Context) {
                     val remainingMs = actualDuration - currentPos
                     val automixOverlapMs = (_appleAutomixSeconds.value.coerceIn(4, 15)) * 1000L
                     if (_appleAutomixEnabled.value && _repeatMode.value != RepeatMode.ONE) {
-                        val armWindowMs = automixOverlapMs + 7_000L
+                        val armWindowMs = automixOverlapMs + 4_500L
                         if (remainingMs in (automixOverlapMs + 400L)..armWindowMs &&
                             automixArmedForSongId != currentSongObj.id
                         ) {
@@ -1432,7 +1432,9 @@ class PlayerManager private constructor(private val context: Context) {
         val nextTarget = resolveNextTrackForAutomix() ?: return
         val (nextIdx, nextSong) = nextTarget
         try {
-            val deck = standbyDeck ?: MusicPlayerInitializer.createExoPlayer(context).also { standbyDeck = it }
+            val deck = standbyDeck ?: MusicPlayerInitializer.createExoPlayer(context).apply {
+                setHandleAudioBecomingNoisy(false)
+            }.also { standbyDeck = it }
             automixArmedForSongId = currentSong.id
             automixPreparedIndex = nextIdx
             automixPreparedSong = nextSong
@@ -1440,7 +1442,7 @@ class PlayerManager private constructor(private val context: Context) {
             deck.volume = 0f
             deck.setMediaItem(toMediaItem(nextSong))
             deck.prepare()
-            Log.d("PlayerManager", "Apple AutoMix armed standby track '${nextSong.title}' for overlap after '${currentSong.title}'")
+            Log.d("PlayerManager", "Seamless Track Sync armed standby track '${nextSong.title}' after '${currentSong.title}'")
         } catch (e: Exception) {
             Log.w("PlayerManager", "Failed to arm standby deck for AutoMix: ${e.message}")
             automixArmedForSongId = null
@@ -1522,6 +1524,12 @@ class PlayerManager private constructor(private val context: Context) {
 
         activeDeck = promotedDeck
         standbyDeck = outgoingDeck
+        try {
+            outgoingDeck.setHandleAudioBecomingNoisy(false)
+        } catch (_: Exception) {}
+        try {
+            activeDeck.setHandleAudioBecomingNoisy(true)
+        } catch (_: Exception) {}
         activeDeck.volume = 1.0f
         attachPrimaryDeck(activeDeck)
         onActiveDeckSwapped?.invoke(outgoingDeck, activeDeck)

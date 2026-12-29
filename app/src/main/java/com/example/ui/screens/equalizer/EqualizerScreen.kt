@@ -278,7 +278,7 @@ fun EqualizerScreen(
                             color = colors.primaryAccent.copy(alpha = 0.15f)
                         ) {
                             Text(
-                                text = "4K DSP",
+                                text = "8K FLOAT DSP",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.ExtraBold,
                                     color = colors.primaryAccent,
@@ -289,7 +289,7 @@ fun EqualizerScreen(
                         }
                     }
                     Text(
-                        text = if (equalizerState.isEnabled) "Studio Audio Processor Active" else "Equalizer Bypassed",
+                        text = if (equalizerState.isEnabled) "8K 32-Bit Float Studio Processor Active" else "Equalizer Bypassed",
                         style = MaterialTheme.typography.labelSmall.copy(
                             color = if (equalizerState.isEnabled) AccentTeal else colors.mutedText
                         )
@@ -450,6 +450,125 @@ fun EqualizerScreen(
                 }
             }
 
+            // Master Tone Studio (Independent Controllable Bass, Vocal Clarity & 8K Air Treble)
+            val safeBands = List(10) { equalizerState.bandLevels.getOrElse(it) { 0 } }
+            val bassAvg = ((safeBands[0] + safeBands[1] + safeBands[2]) / 3f)
+            val vocalAvg = ((safeBands[4] + safeBands[5] + safeBands[6]) / 3f)
+            val trebleAvg = ((safeBands[7] + safeBands[8] + safeBands[9]) / 3f)
+            val activePresetLabel = if (equalizerState.presetName.equals("Flat", ignoreCase = true)) {
+                "Custom"
+            } else {
+                equalizerState.presetName
+            }
+
+            fun adjustBandGroup(indices: IntRange, newTarget: Float, alsoScaleBassBoost: Boolean = false) {
+                val targetInt = kotlin.math.round(newTarget).toInt().coerceIn(-10, 10)
+                val currentInt = kotlin.math.round(indices.map { safeBands[it] }.average()).toInt()
+                val delta = targetInt - currentInt
+                if (delta == 0 && (!alsoScaleBassBoost || newTarget >= -9.5f)) return
+                val updated = safeBands.toMutableList()
+                for (idx in indices) {
+                    updated[idx] = (updated[idx] + delta).coerceIn(-10, 10)
+                }
+                val nextBassBoost = if (alsoScaleBassBoost) {
+                    if (targetInt <= -6) 0 else (equalizerState.bassBoost + delta * 5).coerceIn(0, 100)
+                } else {
+                    equalizerState.bassBoost
+                }
+                onStateChange(
+                    equalizerState.copy(
+                        isEnabled = true,
+                        presetName = activePresetLabel,
+                        bandLevels = updated,
+                        bassBoost = nextBassBoost
+                    )
+                )
+            }
+
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
+                shape = RoundedCornerShape(20.dp),
+                color = colors.surface.copy(alpha = 0.72f),
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp,
+                    colors.primaryAccent.copy(alpha = if (equalizerState.isEnabled) 0.35f else 0.14f)
+                )
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "MASTER TONE STUDIO",
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    color = colors.primaryText,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = 0.8.sp
+                                )
+                            )
+                            Text(
+                                text = "Tune Bass, Vocals & Treble inside ${equalizerState.presetName} cleanly",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = colors.secondaryText
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = colors.primaryAccent.copy(alpha = 0.15f)
+                        ) {
+                            Text(
+                                text = if (equalizerState.presetName.equals("Bass Heavy", ignoreCase = true)) {
+                                    "BASS HEAVY TUNABLE"
+                                } else {
+                                    "32-BIT FLOAT"
+                                },
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = colors.primaryAccent,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.sp
+                                )
+                            )
+                        }
+                    }
+
+                    ToneSliderRow(
+                        label = "Sub-Bass & Punch (31-125Hz)",
+                        valueDb = bassAvg,
+                        accentColor = colors.primaryAccent,
+                        enabled = equalizerState.isEnabled,
+                        onValueChange = { adjustBandGroup(0..2, it, alsoScaleBassBoost = true) }
+                    )
+                    ToneSliderRow(
+                        label = "Vocal Clarity (500Hz-2kHz)",
+                        valueDb = vocalAvg,
+                        accentColor = AccentTeal,
+                        enabled = equalizerState.isEnabled,
+                        onValueChange = { adjustBandGroup(4..6, it) }
+                    )
+                    ToneSliderRow(
+                        label = "Treble & 8K Air (4k-16kHz)",
+                        valueDb = trebleAvg,
+                        accentColor = Color(0xFFE5C07B),
+                        enabled = equalizerState.isEnabled,
+                        onValueChange = { adjustBandGroup(7..9, it) }
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
             // Real-Time Frequency Response Curve Visualizer
             FrequencyCurveVisualizer(
                 bandLevels = bandLevels,
@@ -539,10 +658,15 @@ fun EqualizerScreen(
                                 onLevelChange = { newDb ->
                                     val updated = bandLevels.toMutableList()
                                     updated[index] = newDb
+                                    val preservedPreset = if (equalizerState.presetName.equals("Flat", ignoreCase = true)) {
+                                        "Custom"
+                                    } else {
+                                        equalizerState.presetName
+                                    }
                                     onStateChange(
                                         equalizerState.copy(
                                             isEnabled = true,
-                                            presetName = "Custom",
+                                            presetName = preservedPreset,
                                             bandLevels = updated,
                                             isAutoGenreEnabled = false
                                         )
@@ -1343,7 +1467,7 @@ private fun BandSliderColumn(
                 value = levelDb.toFloat(),
                 onValueChange = { newLevel ->
                     if (isEnabled) {
-                        onLevelChange(newLevel.toInt())
+                        onLevelChange(kotlin.math.round(newLevel).toInt().coerceIn(-10, 10))
                     }
                 },
                 valueRange = -10f..10f,
@@ -1376,5 +1500,52 @@ private fun BandSliderColumn(
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
             )
         }
+    }
+}
+
+@Composable
+private fun ToneSliderRow(
+    label: String,
+    valueDb: Float,
+    accentColor: Color,
+    enabled: Boolean,
+    onValueChange: (Float) -> Unit
+) {
+    val colors = LocalSwarixColors.current
+    val roundedDb = kotlin.math.round(valueDb).toInt().coerceIn(-10, 10)
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    color = if (enabled) colors.primaryText else colors.mutedText,
+                    fontWeight = FontWeight.SemiBold
+                )
+            )
+            Text(
+                text = if (roundedDb > 0) "+${roundedDb} dB" else "${roundedDb} dB",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    color = if (enabled) accentColor else colors.mutedText,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            )
+        }
+        Slider(
+            value = valueDb.coerceIn(-10f, 10f),
+            onValueChange = onValueChange,
+            valueRange = -10f..10f,
+            steps = 19,
+            enabled = enabled,
+            colors = SliderDefaults.colors(
+                thumbColor = if (enabled) accentColor else colors.mutedText,
+                activeTrackColor = if (enabled) accentColor else colors.divider,
+                inactiveTrackColor = colors.divider
+            ),
+            modifier = Modifier.height(30.dp)
+        )
     }
 }

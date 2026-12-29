@@ -163,7 +163,7 @@ fun CrossfadeSettingsScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Apple Music AutoMix Dual-Deck Song Overlap Card
+            // Seamless Track Sync (Dual-Deck Overlap) Card
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -204,7 +204,7 @@ fun CrossfadeSettingsScreen(
                                 Spacer(modifier = Modifier.width(14.dp))
                                 Column {
                                     Text(
-                                        text = "Apple Music AutoMix",
+                                        text = "Seamless Track Sync",
                                         style = MaterialTheme.typography.titleMedium.copy(
                                             fontWeight = FontWeight.Bold,
                                             color = colors.primaryText

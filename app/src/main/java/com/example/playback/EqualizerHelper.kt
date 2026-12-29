@@ -2,9 +2,11 @@ package com.example.playback
 
 import android.content.Context
 import android.media.audiofx.BassBoost
+import android.media.audiofx.DynamicsProcessing
 import android.media.audiofx.Equalizer
 import android.media.audiofx.LoudnessEnhancer
 import android.media.audiofx.Virtualizer
+import android.os.Build
 import android.util.Log
 import java.util.concurrent.Executors
 import kotlinx.coroutines.CoroutineScope
@@ -13,17 +15,30 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.launch
 
 /**
- * Offloads all native AudioEffect Binder/JNI calls onto a dedicated single-thread dispatcher
- * so Main Looper / Player.Listener transitions never stall or trigger ANRs, while keeping
- * headroom balanced so OS hardware DRC/limiters never pump volume mid-song.
+ * Studio-grade Android DSP Engine running on a dedicated single-thread dispatcher.
+ *
+ * Uses Android API 28+ native floating-point 10-Band `DynamicsProcessing` (Pre-Gain headroom control +
+ * True 10-band octave EQ + Hardware Soft-Knee Limiter) so sub-bass, punch, vocal clarity and 8K air
+ * render smoothly across Bluetooth A2DP speakers & phone speakers with zero DRC pumping or call-like thinning.
+ * Falls back gracefully to legacy `Equalizer` + `BassBoost` on API 26-27 or restricted OEM HALs.
  */
 class EqualizerHelper(private val context: Context) {
 
+    companion object {
+        private const val TAG = "EqualizerHelper"
+        private val BAND_CUTOFF_FREQS_HZ = floatArrayOf(
+            45f, 90f, 180f, 350f, 750f,
+            1500f, 3000f, 6000f, 12000f, 20000f
+        )
+    }
+
+    private var dynamicsProcessing: DynamicsProcessing? = null
     private var equalizer: Equalizer? = null
     private var bassBoost: BassBoost? = null
     private var virtualizer: Virtualizer? = null
     private var loudnessEnhancer: LoudnessEnhancer? = null
     private var currentSessionId: Int = 0
+    private var usingDynamicsProcessing: Boolean = false
 
     private val audioFxDispatcher = Executors.newSingleThreadExecutor { r ->
         Thread(r, "Swarix-AudioFx").apply { isDaemon = true }
@@ -57,40 +72,30 @@ class EqualizerHelper(private val context: Context) {
 
     private fun ensureEffectsForStateSync(audioSessionId: Int) {
         if (audioSessionId == 0) return
-        // Equalizer: attach only when engine enabled and non-flat bands exist
-        if (shouldEnableEqSync()) {
-            try {
-                if (equalizer == null) {
-                    equalizer = Equalizer(0, audioSessionId)
-                }
-                equalizer?.enabled = true
-                apply10BandLevelsSync(cachedLevels)
-            } catch (e: Exception) {
-                Log.e("EqualizerHelper", "Failed to init Equalizer: ${e.message}")
+
+        val needsDsp = isEngineEnabled && (cachedLevels.any { it != 0 } || cachedBassBoost > 0)
+        if (needsDsp && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            if (ensureDynamicsProcessingSync(audioSessionId)) {
+                usingDynamicsProcessing = true
+                // Release overlapping legacy EQ/BassBoost when native DynamicsProcessing is active
+                try { equalizer?.release() } catch (_: Exception) {}
+                equalizer = null
+                try { bassBoost?.release() } catch (_: Exception) {}
+                bassBoost = null
+                applyDynamicsProcessingStateSync()
+            } else {
+                usingDynamicsProcessing = false
+                initLegacyEffectsSync(audioSessionId)
             }
         } else {
-            try { equalizer?.release() } catch (_: Exception) {}
-            equalizer = null
+            usingDynamicsProcessing = false
+            try { dynamicsProcessing?.release() } catch (_: Exception) {}
+            dynamicsProcessing = null
+            initLegacyEffectsSync(audioSessionId)
         }
 
-        // BassBoost: attach only when enabled > 0
-        if (isEngineEnabled && cachedBassBoost > 0) {
-            try {
-                if (bassBoost == null) {
-                    bassBoost = BassBoost(0, audioSessionId)
-                }
-                bassBoost?.enabled = true
-                applyBassBoostSync(cachedBassBoost)
-            } catch (e: Exception) {
-                Log.e("EqualizerHelper", "Failed to init BassBoost: ${e.message}")
-            }
-        } else {
-            try { bassBoost?.release() } catch (_: Exception) {}
-            bassBoost = null
-        }
-
-        // Virtualizer: attach only when enabled > 0
-        if (isEngineEnabled && cachedVirtualizer > 0) {
+        // Virtualizer: keep subtle & bypass below 15% so Bluetooth speakers never suffer phase-cancelled call sound
+        if (isEngineEnabled && cachedVirtualizer > 15) {
             try {
                 if (virtualizer == null) {
                     virtualizer = Virtualizer(0, audioSessionId)
@@ -98,7 +103,7 @@ class EqualizerHelper(private val context: Context) {
                 virtualizer?.enabled = true
                 applyVirtualizerSync(cachedVirtualizer)
             } catch (e: Exception) {
-                Log.e("EqualizerHelper", "Failed to init Virtualizer: ${e.message}")
+                Log.e(TAG, "Failed to init Virtualizer: ${e.message}")
             }
         } else {
             try { virtualizer?.release() } catch (_: Exception) {}
@@ -111,14 +116,124 @@ class EqualizerHelper(private val context: Context) {
                 if (loudnessEnhancer == null) {
                     loudnessEnhancer = LoudnessEnhancer(audioSessionId)
                 }
-                loudnessEnhancer?.setTargetGain(150)
+                loudnessEnhancer?.setTargetGain(120)
                 loudnessEnhancer?.enabled = true
             } catch (e: Exception) {
-                Log.e("EqualizerHelper", "Failed to init LoudnessEnhancer: ${e.message}")
+                Log.e(TAG, "Failed to init LoudnessEnhancer: ${e.message}")
             }
         } else {
             try { loudnessEnhancer?.release() } catch (_: Exception) {}
             loudnessEnhancer = null
+        }
+    }
+
+    private fun ensureDynamicsProcessingSync(audioSessionId: Int): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
+        if (dynamicsProcessing != null) return true
+        return try {
+            val builder = DynamicsProcessing.Config.Builder(
+                DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
+                2,
+                /* preEqInUse = */ true,
+                /* preEqBandCount = */ 10,
+                /* mbcInUse = */ false,
+                /* mbcBandCount = */ 0,
+                /* postEqInUse = */ false,
+                /* postEqBandCount = */ 0,
+                /* limiterInUse = */ true
+            )
+            val preEq = DynamicsProcessing.Eq(true, true, 10)
+            for (i in 0 until 10) {
+                preEq.setBand(i, DynamicsProcessing.EqBand(true, BAND_CUTOFF_FREQS_HZ[i], 0f))
+            }
+            val limiter = DynamicsProcessing.Limiter(
+                true, true, 0,
+                2.0f,   // fast transparent attack (ms)
+                60.0f,  // smooth musical release (ms)
+                4.0f,   // ratio
+                -0.6f,  // threshold (dBFS) preventing digital clipping on Bluetooth SBC/AAC
+                0.4f    // clean makeup gain
+            )
+            builder.setPreEqAllChannelsTo(preEq)
+            builder.setLimiterAllChannelsTo(limiter)
+            val dp = DynamicsProcessing(0, audioSessionId, builder.build())
+            dp.enabled = true
+            dynamicsProcessing = dp
+            Log.d(TAG, "Native 10-band float DynamicsProcessing DSP active on session $audioSessionId")
+            true
+        } catch (t: Throwable) {
+            Log.w(TAG, "DynamicsProcessing unavailable on device HAL, using fallback EQ: ${t.message}")
+            try { dynamicsProcessing?.release() } catch (_: Exception) {}
+            dynamicsProcessing = null
+            false
+        }
+    }
+
+    private fun applyDynamicsProcessingStateSync() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
+        val dp = dynamicsProcessing ?: return
+        try {
+            val enabled = isEngineEnabled && (cachedLevels.any { it != 0 } || cachedBassBoost > 0)
+            dp.enabled = enabled
+            if (!enabled) return
+
+            // Compute extra clean sub-bass shelf from rotary BassBoost (0..100 -> 0..+4.0dB)
+            val subBassShelfDb = (cachedBassBoost * 0.04f).coerceIn(0f, 4.0f)
+            val effectiveGains = FloatArray(10) { idx ->
+                val baseDb = cachedLevels.getOrElse(idx) { 0 }.toFloat()
+                val bassAdd = when (idx) {
+                    0 -> subBassShelfDb
+                    1 -> subBassShelfDb * 0.85f
+                    2 -> subBassShelfDb * 0.45f
+                    else -> 0f
+                }
+                (baseDb + bassAdd).coerceIn(-12f, 12f)
+            }
+
+            // Gentle automatic headroom shift eliminates OS distortion without squashing mid-vocals
+            val peakPositive = effectiveGains.maxOrNull()?.coerceAtLeast(0f) ?: 0f
+            val preGainDb = -(peakPositive * 0.35f).coerceIn(0f, 4.2f)
+            dp.setInputGainAllChannelsTo(preGainDb)
+
+            val eq = DynamicsProcessing.Eq(true, true, 10)
+            for (i in 0 until 10) {
+                eq.setBand(i, DynamicsProcessing.EqBand(true, BAND_CUTOFF_FREQS_HZ[i], effectiveGains[i]))
+            }
+            dp.setPreEqAllChannelsTo(eq)
+        } catch (t: Throwable) {
+            Log.w(TAG, "Error updating DynamicsProcessing parameters: ${t.message}")
+        }
+    }
+
+    private fun initLegacyEffectsSync(audioSessionId: Int) {
+        if (shouldEnableEqSync()) {
+            try {
+                if (equalizer == null) {
+                    equalizer = Equalizer(0, audioSessionId)
+                }
+                equalizer?.enabled = true
+                apply10BandLevelsSync(cachedLevels)
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to init Equalizer: ${e.message}")
+            }
+        } else {
+            try { equalizer?.release() } catch (_: Exception) {}
+            equalizer = null
+        }
+
+        if (isEngineEnabled && cachedBassBoost > 0) {
+            try {
+                if (bassBoost == null) {
+                    bassBoost = BassBoost(0, audioSessionId)
+                }
+                bassBoost?.enabled = true
+                applyBassBoostSync(cachedBassBoost)
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to init BassBoost: ${e.message}")
+            }
+        } else {
+            try { bassBoost?.release() } catch (_: Exception) {}
+            bassBoost = null
         }
     }
 
@@ -133,7 +248,7 @@ class EqualizerHelper(private val context: Context) {
 
     /**
      * Atomically applies all DSP settings (master switch, 10-band levels, bass boost, virtualizer)
-     * in one serialized pass on the audio-fx thread so effects attach reliably in any state order.
+     * in one serialized pass on the audio-fx thread so effects attach cleanly in any state order.
      */
     fun applyState(
         enabled: Boolean,
@@ -142,7 +257,7 @@ class EqualizerHelper(private val context: Context) {
         virtualizerPercent: Int
     ) {
         isEngineEnabled = enabled
-        cachedLevels = levels.toList()
+        cachedLevels = List(10) { (levels.getOrElse(it) { 0 }).coerceIn(-10, 10) }
         cachedBassBoost = bassBoostPercent.coerceIn(0, 100)
         cachedVirtualizer = virtualizerPercent.coerceIn(0, 100)
         fxScope.launch {
@@ -178,24 +293,14 @@ class EqualizerHelper(private val context: Context) {
         fxScope.launch {
             if (currentSessionId != 0) {
                 ensureEffectsForStateSync(currentSessionId)
-            }
-            try {
-                val eq = equalizer ?: return@launch
-                val numBands = eq.numberOfBands.toInt()
-                if (bandIndex in 0 until numBands) {
-                    val minMb = eq.bandLevelRange[0]
-                    val maxMb = eq.bandLevelRange[1]
-                    val targetMb = (clamped.coerceAtMost(5) * 100).coerceIn(minMb.toInt(), maxMb.toInt()).toShort()
-                    eq.setBandLevel(bandIndex.toShort(), targetMb)
-                }
-            } catch (e: Exception) {
-                Log.e("EqualizerHelper", "Error setting band level: ${e.message}")
+            } else {
+                apply10BandLevelsSync(cachedLevels)
             }
         }
     }
 
     fun set10BandLevels(levels: List<Int>) {
-        cachedLevels = levels.toList()
+        cachedLevels = List(10) { (levels.getOrElse(it) { 0 }).coerceIn(-10, 10) }
         fxScope.launch {
             if (currentSessionId != 0) {
                 ensureEffectsForStateSync(currentSessionId)
@@ -206,6 +311,10 @@ class EqualizerHelper(private val context: Context) {
     }
 
     private fun apply10BandLevelsSync(levels: List<Int>) {
+        if (usingDynamicsProcessing && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            applyDynamicsProcessingStateSync()
+            return
+        }
         try {
             val eq = equalizer ?: return
             eq.enabled = isEngineEnabled && levels.any { it != 0 }
@@ -214,24 +323,22 @@ class EqualizerHelper(private val context: Context) {
             val minMb = eq.bandLevelRange[0].toInt()
             val maxMb = eq.bandLevelRange[1].toInt()
 
-            // Balanced headroom shift: caps peak boost at +5 dB so preset contours stay clearly audible
-            // without triggering OS AudioFlinger multiband DRC/limiter volume pumping.
             val peakDb = levels.maxOrNull()?.coerceAtLeast(0) ?: 0
             val headroomShift = (peakDb - 5).coerceAtLeast(0)
 
             for (hwBand in 0 until numBands) {
                 val centerFreqHz = eq.getCenterFreq(hwBand.toShort()) / 1000
                 val mappedIndex = when {
-                    centerFreqHz <= 45 -> 0   // 31Hz
-                    centerFreqHz <= 90 -> 1   // 62Hz
-                    centerFreqHz <= 180 -> 2  // 125Hz
-                    centerFreqHz <= 350 -> 3  // 250Hz
-                    centerFreqHz <= 750 -> 4  // 500Hz
-                    centerFreqHz <= 1500 -> 5 // 1kHz
-                    centerFreqHz <= 3000 -> 6 // 2kHz
-                    centerFreqHz <= 6000 -> 7 // 4kHz
-                    centerFreqHz <= 12000 -> 8// 8kHz
-                    else -> 9                 // 16kHz
+                    centerFreqHz <= 45 -> 0
+                    centerFreqHz <= 90 -> 1
+                    centerFreqHz <= 180 -> 2
+                    centerFreqHz <= 350 -> 3
+                    centerFreqHz <= 750 -> 4
+                    centerFreqHz <= 1500 -> 5
+                    centerFreqHz <= 3000 -> 6
+                    centerFreqHz <= 6000 -> 7
+                    centerFreqHz <= 12000 -> 8
+                    else -> 9
                 }.coerceIn(0, levels.lastIndex)
 
                 val normalizedDb = levels[mappedIndex] - headroomShift
@@ -239,7 +346,7 @@ class EqualizerHelper(private val context: Context) {
                 eq.setBandLevel(hwBand.toShort(), targetMb)
             }
         } catch (e: Exception) {
-            Log.e("EqualizerHelper", "Error applying 10-band EQ: ${e.message}")
+            Log.e(TAG, "Error applying 10-band EQ: ${e.message}")
         }
     }
 
@@ -255,13 +362,16 @@ class EqualizerHelper(private val context: Context) {
     }
 
     private fun applyBassBoostSync(levelPercent: Int) {
+        if (usingDynamicsProcessing && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            applyDynamicsProcessingStateSync()
+            return
+        }
         try {
             bassBoost?.enabled = isEngineEnabled && levelPercent > 0
-            // Cap at 700/1000 for rich punchy sub-bass without hardware DRC pumping
-            val strength = (levelPercent * 7f).toInt().coerceIn(0, 700).toShort()
+            val strength = (levelPercent * 6.0f).toInt().coerceIn(0, 600).toShort()
             bassBoost?.setStrength(strength)
         } catch (e: Exception) {
-            Log.e("EqualizerHelper", "Error setting bass boost: ${e.message}")
+            Log.e(TAG, "Error setting bass boost: ${e.message}")
         }
     }
 
@@ -278,11 +388,12 @@ class EqualizerHelper(private val context: Context) {
 
     private fun applyVirtualizerSync(levelPercent: Int) {
         try {
-            virtualizer?.enabled = isEngineEnabled && levelPercent > 0
-            val strength = (levelPercent * 10).coerceIn(0, 1000).toShort()
+            virtualizer?.enabled = isEngineEnabled && levelPercent > 15
+            // Cap gentle stereo spread at 450/1000 to avoid speaker phase cancellation & call-like coloration
+            val strength = (levelPercent * 4.5f).toInt().coerceIn(0, 450).toShort()
             virtualizer?.setStrength(strength)
         } catch (e: Exception) {
-            Log.e("EqualizerHelper", "Error setting virtualizer: ${e.message}")
+            Log.e(TAG, "Error setting virtualizer: ${e.message}")
         }
     }
 
@@ -292,17 +403,20 @@ class EqualizerHelper(private val context: Context) {
 
     private fun releaseSync() {
         try {
+            dynamicsProcessing?.release()
             equalizer?.release()
             bassBoost?.release()
             virtualizer?.release()
             loudnessEnhancer?.release()
         } catch (e: Exception) {
-            Log.e("EqualizerHelper", "Error releasing audio effects: ${e.message}")
+            Log.e(TAG, "Error releasing audio effects: ${e.message}")
         } finally {
+            dynamicsProcessing = null
             equalizer = null
             bassBoost = null
             virtualizer = null
             loudnessEnhancer = null
+            usingDynamicsProcessing = false
             currentSessionId = 0
         }
     }

@@ -29,10 +29,10 @@ class PlaybackHealthManager(
 
     companion object {
         private const val TAG = "PlaybackHealthManager"
-        private const val HEALTH_CHECK_INTERVAL_MS = 5000L
-        private const val MAX_STALLED_BUFFERING_MS = 12_000L
+        private const val HEALTH_CHECK_INTERVAL_MS = 6000L
+        private const val MAX_STALLED_BUFFERING_MS = 18_000L
         private const val MAX_AUTO_RECOVERIES_PER_TRACK = 2
-        private const val RECOVERY_COOLDOWN_MS = 6_000L
+        private const val RECOVERY_COOLDOWN_MS = 8_000L
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -123,13 +123,13 @@ class PlaybackHealthManager(
             return
         }
 
-        // 1. Check for stalled buffering
-        if (player.playbackState == Player.STATE_BUFFERING && bufferingStartTimeMs > 0L) {
+        // 1. Check for genuine stalled buffering (never interrupt when buffer/audio is progressing)
+        if (player.playbackState == Player.STATE_BUFFERING && !player.isPlaying && bufferingStartTimeMs > 0L) {
             val durationInBuffering = System.currentTimeMillis() - bufferingStartTimeMs
             if (durationInBuffering >= MAX_STALLED_BUFFERING_MS && consecutiveRecoveries < MAX_AUTO_RECOVERIES_PER_TRACK) {
                 Log.w(TAG, "Playback stalled in STATE_BUFFERING for ${durationInBuffering}ms. Executing auto-recovery...")
                 _healthStatus.value = "Stalled Buffering Recovery"
-                triggerAutoRecovery("Stalled Buffering (>12s)")
+                triggerAutoRecovery("Stalled Buffering (>18s)")
                 bufferingStartTimeMs = System.currentTimeMillis()
             }
         }

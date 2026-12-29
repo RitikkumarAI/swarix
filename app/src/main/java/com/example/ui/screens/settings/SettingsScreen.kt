@@ -945,7 +945,7 @@ fun SettingsScreen(
                                 Spacer(modifier = Modifier.width(14.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Apple Music AutoMix Overlap",
+                                        text = "Seamless Track Sync (Overlap)",
                                         style = MaterialTheme.typography.bodyLarge.copy(
                                             fontWeight = FontWeight.Medium,
                                             color = colors.primaryText

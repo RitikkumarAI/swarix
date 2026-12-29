@@ -1577,7 +1577,7 @@ fun NowPlayingScreen(
                                     isTestingAudio = false
                                 }
                                 Text(
-                                    text = "✓ Master Pipeline Active: 32-bit float decoding • Dynamic Range 128dB • 0.0ms buffer delay.",
+                                    text = "✓ 8K Float Pipeline Active: 32-bit PCM • Zero-Clipping Limiter • Smooth Bluetooth A2DP.",
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         color = Color(0xFF1ED760),
                                         fontSize = 10.sp,

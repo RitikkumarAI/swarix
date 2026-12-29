@@ -34,17 +34,18 @@ object MusicPlayerInitializer {
         Log.d(TAG, "Initializing Media3 ExoPlayer with AudioAttributes (USAGE_MEDIA) & resilient HTTP data source...")
 
         val renderersFactory = DefaultRenderersFactory(context.applicationContext)
-            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
-            .setEnableAudioTrackPlaybackParams(true)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+            .setEnableAudioFloatOutput(true)
+            .setEnableAudioTrackPlaybackParams(false)
 
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                /* minBufferMs = */ 30_000,
-                /* maxBufferMs = */ 90_000,
-                /* bufferForPlaybackMs = */ 1_200,
-                /* bufferForPlaybackAfterRebufferMs = */ 3_000
+                /* minBufferMs = */ 45_000,
+                /* maxBufferMs = */ 120_000,
+                /* bufferForPlaybackMs = */ 2_400,
+                /* bufferForPlaybackAfterRebufferMs = */ 4_800
             )
-            .setTargetBufferBytes(32 * 1024 * 1024)
+            .setTargetBufferBytes(48 * 1024 * 1024)
             .setBackBuffer(
                 /* backBufferDurationMs = */ 30_000,
                 /* retainBackBufferFromKeyframe = */ true
@@ -58,7 +59,8 @@ object MusicPlayerInitializer {
             .setAllowedCapturePolicy(C.ALLOW_CAPTURE_BY_ALL)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S_V2) {
-            audioAttributesBuilder.setSpatializationBehavior(C.SPATIALIZATION_BEHAVIOR_AUTO)
+            // Keep clean stereo imaging across Bluetooth A2DP & phone speakers without hollow downmix coloration
+            audioAttributesBuilder.setSpatializationBehavior(C.SPATIALIZATION_BEHAVIOR_NEVER)
         }
         val audioAttributes = audioAttributesBuilder.build()
 

@@ -422,4 +422,59 @@ class SwarixStabilityAndAudioThemeTest {
         )
         com.example.core.recommendation.SpotifyBaRTBanditService.resetLiveStatsForTest()
     }
+
+    @Test
+    fun `bass heavy and 8k master presets preserve vocal midrange clarity alongside deep bass`() {
+        val bassHeavy = EqualizerPresets.PRESETS["Bass Heavy"]!!
+        val studioMaster = EqualizerPresets.PRESETS["8K Ultra Studio Master"]!!
+
+        assertEquals(10, bassHeavy.bandLevels.size)
+        assertTrue("Bass Heavy sub-bass should punch strongly", bassHeavy.bandLevels[0] >= 8)
+        assertTrue(
+            "Bass Heavy vocals (500Hz-2kHz) must not be scooped below +1 dB",
+            bassHeavy.bandLevels.subList(4, 7).all { it >= 1 }
+        )
+        assertTrue("Bass Heavy treble air stays legible", bassHeavy.bandLevels[9] >= 3)
+        assertTrue("Bass Heavy supports strong adjustable bass boost", bassHeavy.bassBoost >= 75)
+
+        assertEquals(10, studioMaster.bandLevels.size)
+        assertTrue(
+            "8K Ultra Studio Master keeps vocal presence >= +2 dB",
+            studioMaster.bandLevels.subList(4, 7).all { it >= 2 }
+        )
+        assertTrue("8K Ultra Studio Master preserves 8k/16k sparkle", studioMaster.bandLevels[8] >= 7 && studioMaster.bandLevels[9] >= 7)
+    }
+
+    @Test
+    fun `equalizer helper protects headroom on overboosted bands and toggles bypass cleanly`() {
+        val helper = EqualizerHelper(context)
+        helper.initSession(audioSessionId = 99)
+        helper.applyState(
+            enabled = true,
+            levels = List(10) { 18 },
+            bassBoostPercent = 150,
+            virtualizerPercent = 150
+        )
+
+        assertTrue(helper.isDspEngineEnabled())
+        assertTrue("10-band levels must clamp strictly to +10 dB ceiling", helper.getCachedLevels().all { it == 10 })
+        assertEquals(100, helper.getCachedBassBoost())
+        assertEquals(100, helper.getCachedVirtualizer())
+
+        helper.setEnabled(false)
+        assertFalse(helper.isDspEngineEnabled())
+        helper.release()
+    }
+
+    @Test
+    fun `music player initializer enforces media music attributes and buffer configuration`() {
+        val player = com.example.playback.MusicPlayerInitializer.createExoPlayer(context)
+        try {
+            assertEquals(androidx.media3.common.C.USAGE_MEDIA, player.audioAttributes.usage)
+            assertEquals(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MUSIC, player.audioAttributes.contentType)
+            assertTrue(com.example.playback.MusicPlayerInitializer.verifyConfiguration(player))
+        } finally {
+            player.release()
+        }
+    }
 }

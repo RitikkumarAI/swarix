@@ -212,7 +212,7 @@ class SwarixAutomixAndElasticSearchTest {
 
         assertFalse("Legacy destructive crossfade remains OFF by default", SwarixPreferences.DEFAULT_CROSSFADE_ENABLED)
         assertEquals(5, SwarixPreferences.DEFAULT_CROSSFADE_SECONDS)
-        assertTrue("Apple Music AutoMix defaults ON", SwarixPreferences.DEFAULT_APPLE_AUTOMIX_ENABLED)
+        assertTrue("Seamless Track Sync defaults ON", SwarixPreferences.DEFAULT_APPLE_AUTOMIX_ENABLED)
         assertEquals(10, SwarixPreferences.DEFAULT_APPLE_AUTOMIX_SECONDS)
 
         val pm = PlayerManager.getInstance(context)

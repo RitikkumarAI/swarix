@@ -27,11 +27,11 @@ object EqualizerPresets {
     val PRESETS = linkedMapOf(
         "8K Ultra Studio Master" to PresetDefinition(
             name = "8K Ultra Studio Master",
-            bandLevels = listOf(6, 5, 3, 2, 1, 2, 4, 6, 8, 9),
-            bassBoost = 80,
-            virtualizer = 60,
+            bandLevels = listOf(6, 5, 3, 2, 2, 3, 4, 6, 7, 8),
+            bassBoost = 65,
+            virtualizer = 30,
             recommendedGenres = listOf("All Genres", "Master", "Hi-Res", "Audiophile"),
-            description = "Pristine 8K Ultra studio acoustic mastering with crystal highs, punchy sub-bass, and wide 3D binaural soundstage.",
+            description = "Pristine 8K Ultra studio acoustic mastering with crystal highs, warm full-bodied vocals, and punchy sub-bass.",
             iconEmoji = "💎"
         ),
         "Dolby Atmos Spatial" to PresetDefinition(
@@ -54,11 +54,11 @@ object EqualizerPresets {
         ),
         "Bass Heavy" to PresetDefinition(
             name = "Bass Heavy",
-            bandLevels = listOf(9, 8, 6, 3, 1, -1, 0, 1, 2, 3),
-            bassBoost = 90,
-            virtualizer = 40,
+            bandLevels = listOf(9, 8, 5, 2, 1, 1, 1, 2, 3, 4),
+            bassBoost = 80,
+            virtualizer = 20,
             recommendedGenres = listOf("Workout", "Party", "EDM", "Club", "Bass Boost"),
-            description = "Deep sub-bass excitation and heavy low-end punch for electronic drops and workout beats.",
+            description = "Deep sub-bass punch with balanced vocals and crisp customizable treble.",
             iconEmoji = "🔊"
         ),
         "Pure Vocals" to PresetDefinition(
