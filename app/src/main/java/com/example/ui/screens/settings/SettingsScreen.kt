@@ -153,6 +153,8 @@ fun SettingsScreen(
     explorationRatePct: Int = 30,
     onExplorationRateChange: (Int) -> Unit = {},
     recommendationMetrics: com.example.core.recommendation.RecommendationQualityMetrics = com.example.core.recommendation.RecommendationQualityMetrics(),
+    aiDjMode: com.example.core.ai.AiDjMode = com.example.core.ai.AiDjMode.OFF,
+    onAiDjModeChange: (com.example.core.ai.AiDjMode) -> Unit = {},
     userName: String = "Ritik Kumar",
     userAvatar: String = "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=200&auto=format&fit=crop&q=80",
     onUpdateProfile: (String, String) -> Unit = { _, _ -> },
@@ -1361,6 +1363,59 @@ fun SettingsScreen(
 
             item {
                 SettingsSectionHeader("DATA & PRIVACY", icon = Icons.Default.Security)
+            }
+
+            item {
+                GlassSettingsCard {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 14.dp)
+                    ) {
+                        Text(
+                            text = "Swarix AI DJ Host",
+                            style = MaterialTheme.typography.bodyLarge.copy(
+                                fontWeight = FontWeight.Medium,
+                                color = colors.primaryText
+                            )
+                        )
+                        Text(
+                            text = "Spotify-style spoken commentary introducing upcoming tracks",
+                            style = MaterialTheme.typography.bodySmall.copy(color = colors.mutedText)
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            com.example.core.ai.AiDjMode.entries.forEach { mode ->
+                                val selected = aiDjMode == mode
+                                Surface(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable { onAiDjModeChange(mode) }
+                                        .testTag("settings_aidj_${mode.name.lowercase()}"),
+                                    color = if (selected) colors.primaryAccent else colors.elevatedSurface
+                                ) {
+                                    Box(
+                                        modifier = Modifier.padding(vertical = 8.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = mode.displayName,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                                color = if (selected) colors.mainBackground else colors.primaryText,
+                                                fontSize = 11.sp
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             item {

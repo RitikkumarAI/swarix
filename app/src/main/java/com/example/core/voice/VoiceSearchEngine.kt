@@ -2,6 +2,7 @@ package com.example.core.voice
 
 import com.example.core.model.Playlist
 import com.example.core.model.Song
+import com.example.core.search.SwarixElasticVectorSearchEngine
 import com.example.core.smartplaylist.SmartPlaylistGenerator
 
 enum class VoiceSearchIntent {
@@ -39,8 +40,8 @@ object VoiceSearchEngine {
 
         // Strip common voice command prefixes in English and Hindi / Hinglish
         var cleaned = lower
-            .replace(Regex("^(play|can you play|please play|listen to|search for|find me|look up|find|show me|put on|bajao|lagao|chalao|sunao)\\s+"), "")
-            .replace(Regex("\\s+(play karo|bajao|lagao|chalao|sunao|gaana|gaane|ke gaane|songs)$"), "")
+            .replace(Regex("^(play|can you play|please play|listen to|search for|find me|look up|find|show me|put on|make me|create|bajao|lagao|chalao|sunao|banao|chala do)\\s+"), "")
+            .replace(Regex("\\s+(play karo|bajao|lagao|chalao|sunao|banao|sunna hai|gaana|gaane|ke gaane|songs|playlist|mix)$"), "")
             .replace(Regex("\\s+ke\\s+"), " ")
             .trim()
 
@@ -167,6 +168,21 @@ object VoiceSearchEngine {
                 matchedArtists = generalMatches.map { it.artist }.distinct(),
                 suggestedPlaylistTitle = "Search: $trimmed",
                 autoPlayCandidate = if (isExplicitPlay) generalMatches.first() else null
+            )
+        }
+
+        // 6.5 Typo-Tolerant / Phonetic / Vector & Lyrics fallback
+        val elasticRes = SwarixElasticVectorSearchEngine.search(cleaned.ifBlank { trimmed }, allSongs, limit = 12)
+        val elasticSongs = (elasticRes.primaryHits.map { it.song } + elasticRes.relatedVectorSongs.map { it.song }).distinctBy { it.id }
+        if (elasticSongs.isNotEmpty()) {
+            return VoiceSearchResult(
+                spokenQuery = trimmed,
+                intent = if (lower.contains("playlist") || lower.contains("mix")) VoiceSearchIntent.CURATE_PLAYLIST else VoiceSearchIntent.GENERAL_SEARCH,
+                aiResponseSummary = "Swarix AI matched ${elasticSongs.size} songs for \"$trimmed\" using smart vector & lyric search.",
+                matchedSongs = elasticSongs,
+                matchedArtists = elasticSongs.map { it.artist }.distinct(),
+                suggestedPlaylistTitle = "AI Mix: ${cleaned.ifBlank { trimmed }}",
+                autoPlayCandidate = if (isExplicitPlay) elasticSongs.first() else null
             )
         }
 

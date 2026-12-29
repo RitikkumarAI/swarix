@@ -21,6 +21,12 @@ import com.example.data.repository.MusicRepository
 import com.example.playback.PlayerManager
 import com.example.playback.RepeatMode
 import com.example.ui.components.NavItem
+import com.example.core.ai.AiBlendMode
+import com.example.core.ai.AiCopilotAction
+import com.example.core.ai.AiCuratedTrack
+import com.example.core.ai.AiDjMode
+import com.example.core.ai.SwarixAiDjManager
+import com.example.core.ai.SwarixAiOrchestrator
 import com.example.core.cache.CachedSongRecord
 import com.example.core.cache.LocalStorageCacheManager
 import com.example.core.equalizer.EqualizerPresets
@@ -164,6 +170,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val preferences = SwarixPreferences(application)
     val aiCacheDataStore = com.example.data.preferences.AiMetadataCacheDataStore(application)
     val voiceCommandManager = com.example.speech.VoiceCommandManager(application)
+    val aiDjManager = SwarixAiDjManager(application)
     val batteryMonitor = com.example.core.battery.BatteryMonitor(application)
     val playerManager = PlayerManager.getInstance(application)
     val cacheManager = LocalStorageCacheManager.getInstance(application)
@@ -362,6 +369,42 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _recommendedForYou = MutableStateFlow<List<Song>>(emptyList())
     val recommendedForYou: StateFlow<List<Song>> = _recommendedForYou.asStateFlow()
 
+    private val _timeAwareDaylist = MutableStateFlow<DailyMix?>(null)
+    val timeAwareDaylist: StateFlow<DailyMix?> = _timeAwareDaylist.asStateFlow()
+
+    data class AiChatMessageState(
+        val id: String = java.util.UUID.randomUUID().toString(),
+        val senderIsUser: Boolean,
+        val text: String,
+        val curatedTracks: List<AiCuratedTrack> = emptyList(),
+        val suggestedPlaylistTitle: String = "",
+        val actionLabel: String? = null,
+        val isLoreAnswer: Boolean = false
+    )
+
+    private val _aiChatMessages = MutableStateFlow(
+        listOf(
+            AiChatMessageState(
+                senderIsUser = false,
+                text = "नमस्ते Ritik! मैं आपका Swarix AI Copilot & DJ हूँ। कोई भी मूड, सिंगर (Bollywood / Haryanvi / Punjabi / Global), या गाने की लिरिक्स बोलें — मैं आपके Recommended, Similar और Familiar गानों के आधार पर तुरंत प्लेलिस्ट बनाऊँगा या सीधे प्ले करूँगा।"
+            )
+        )
+    )
+    val aiChatMessages: StateFlow<List<AiChatMessageState>> = _aiChatMessages.asStateFlow()
+
+    private val _isAiProcessing = MutableStateFlow(false)
+    val isAiProcessing: StateFlow<Boolean> = _isAiProcessing.asStateFlow()
+
+    private val _selectedAiBlendMode = MutableStateFlow(AiBlendMode.AUTO)
+    val selectedAiBlendMode: StateFlow<AiBlendMode> = _selectedAiBlendMode.asStateFlow()
+
+    val aiDjMode: StateFlow<AiDjMode> = aiDjManager.mode
+    val aiDjCommentary: StateFlow<String?> = aiDjManager.latestCommentary
+    val isAiDjSpeaking: StateFlow<Boolean> = aiDjManager.isSpeaking
+    private var lastAiDjAnnouncedSongId: String? = null
+    private var lastAiPlaylistTitle: String? = null
+    private var lastAiPlaylistSongs: List<Song> = emptyList()
+
     private val _playbackStatusMessage = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val playbackStatusMessage: SharedFlow<String> = _playbackStatusMessage.asSharedFlow()
 
@@ -485,6 +528,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
+        aiDjManager.onDuckPlaybackVolume = { vol ->
+            try {
+                playerManager.exoPlayer.volume = vol.coerceIn(0.15f, 1.0f)
+            } catch (_: Throwable) {
+            }
+        }
+
+        viewModelScope.launch {
+            preferences.aiDjMode.collect { mode ->
+                aiDjManager.setMode(mode)
+            }
+        }
+
         viewModelScope.launch {
             recentlyPlayed.collect { recentList ->
                 if (recentList.isNotEmpty() && playerManager.currentSong.value == null) {
@@ -518,6 +574,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     preferredMoods = moods,
                     userProfile = profile
                 )
+                val currentHour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+                val daylist = if (songs.isNotEmpty()) {
+                    SmartPlaylistGenerator.generateTimeAwareDaylist(
+                        hour = currentHour,
+                        allSongs = songs,
+                        recentlyPlayed = recent,
+                        favoriteSongs = favs,
+                        userProfile = profile
+                    )
+                } else null
                 val homeRecs = if (songs.isEmpty()) {
                     emptyList()
                 } else {
@@ -529,11 +595,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         limit = 10
                     )
                 }
-                mixes to homeRecs
+                Triple(mixes, homeRecs, daylist)
             }.flowOn(Dispatchers.Default)
-                .collect { (mixes, homeRecs) ->
+                .collect { (mixes, homeRecs, daylist) ->
                     _dailyMixes.value = mixes
                     _recommendedForYou.value = homeRecs
+                    _timeAwareDaylist.value = daylist
                 }
         }
 
@@ -542,6 +609,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (song != null && _equalizerState.value.isAutoGenreEnabled) {
                     val adapted = EqualizerPresets.autoTuneForSong(song, _equalizerState.value)
                     updateEqualizer(adapted)
+                }
+                if (song != null && song.id != lastAiDjAnnouncedSongId && isPlaying.value) {
+                    lastAiDjAnnouncedSongId = song.id
+                    aiDjManager.onTrackStarted(
+                        song = song,
+                        previousSong = recentlyPlayed.value.getOrNull(1),
+                        userProfile = _userTasteProfile.value,
+                        isPlayingNow = isPlaying.value
+                    )
+                }
+            }
+        }
+
+        viewModelScope.launch {
+            isPlaying.collect { playing ->
+                if (!playing) {
+                    aiDjManager.stopSpeaking()
                 }
             }
         }
@@ -1147,6 +1231,165 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun createPlaylistWithSongs(
+        name: String,
+        description: String,
+        songs: List<Song>,
+        isSmart: Boolean = true,
+        onComplete: ((Long) -> Unit)? = null
+    ) {
+        viewModelScope.launch {
+            val id = repository.createPlaylistWithSongs(name, description, songs, isSmart)
+            onComplete?.invoke(id)
+        }
+    }
+
+    fun setAiBlendMode(mode: AiBlendMode) {
+        _selectedAiBlendMode.value = mode
+    }
+
+    fun setAiDjMode(mode: AiDjMode) {
+        viewModelScope.launch {
+            preferences.setAiDjMode(mode)
+            aiDjManager.setMode(mode)
+        }
+    }
+
+    fun cycleAiDjMode() {
+        val next = when (aiDjMode.value) {
+            AiDjMode.OFF -> AiDjMode.LOW
+            AiDjMode.LOW -> AiDjMode.FULL
+            AiDjMode.FULL -> AiDjMode.OFF
+        }
+        setAiDjMode(next)
+    }
+
+    fun removeSongFromAiMessage(messageId: String, songId: String) {
+        _aiChatMessages.value = _aiChatMessages.value.map { msg ->
+            if (msg.id == messageId) {
+                val updated = msg.curatedTracks.filterNot { it.song.id == songId }
+                if (updated.isNotEmpty() && msg.suggestedPlaylistTitle == lastAiPlaylistTitle) {
+                    lastAiPlaylistSongs = updated.map { it.song }
+                }
+                msg.copy(curatedTracks = updated)
+            } else {
+                msg
+            }
+        }
+    }
+
+    fun submitAiPrompt(
+        prompt: String,
+        explicitMode: AiBlendMode = _selectedAiBlendMode.value
+    ) {
+        val cleanPrompt = prompt.trim()
+        if (cleanPrompt.isBlank()) return
+
+        _aiChatMessages.value = _aiChatMessages.value + AiChatMessageState(
+            senderIsUser = true,
+            text = cleanPrompt
+        )
+        _isAiProcessing.value = true
+
+        viewModelScope.launch {
+            try {
+                val offlineOnly = offlineModeEnabled.value
+                val localSnapshot = allSongs.value
+                val current = currentSong.value
+                val recent = recentlyPlayed.value
+                val favs = favoriteSongs.value
+                val profile = _userTasteProfile.value
+
+                val response = SwarixAiOrchestrator.processTurn(
+                    prompt = cleanPrompt,
+                    explicitBlendMode = explicitMode,
+                    localCatalog = localSnapshot,
+                    currentSong = current,
+                    recentlyPlayed = recent,
+                    favoriteSongs = favs,
+                    userProfile = profile,
+                    previousPlaylist = lastAiPlaylistSongs,
+                    previousTitle = lastAiPlaylistTitle,
+                    onlineSearch = if (offlineOnly) null else { q -> repository.searchOnlineDetailed(q).songs },
+                    lyricsSearch = if (offlineOnly) null else { q -> repository.searchLyricsOnline(q, maxSongs = 6) },
+                    artistCatalogFetcher = if (offlineOnly) null else { artist -> repository.fetchArtistCompleteCatalog(artist, maxSongs = 45).songs },
+                    aiCommentaryGenerator = if (offlineOnly) null else { llmPrompt ->
+                        try {
+                            withTimeout(4_500L) {
+                                Firebase.ai.generativeModel("gemini-2.0-flash").generateContent(llmPrompt).text
+                            }
+                        } catch (_: Throwable) {
+                            null
+                        }
+                    }
+                )
+
+                val curatedSongs = response.curatedTracks.map { it.song }
+                if (curatedSongs.isNotEmpty()) {
+                    lastAiPlaylistTitle = response.playlistTitle
+                    lastAiPlaylistSongs = curatedSongs
+                    val newToDb = curatedSongs.filter { s -> localSnapshot.none { it.id == s.id } }
+                    if (newToDb.isNotEmpty()) {
+                        repository.insertSongs(newToDb)
+                    }
+                }
+
+                when (val act = response.copilotAction) {
+                    is AiCopilotAction.PlaySongs -> if (act.songs.isNotEmpty()) playSong(act.songs.first(), act.songs, sourceOverride = "AI_COPILOT")
+                    is AiCopilotAction.PlayNextInQueue -> act.songs.asReversed().forEach { playNextInQueue(it) }
+                    is AiCopilotAction.AddToQueue -> act.songs.forEach { addToQueue(it) }
+                    is AiCopilotAction.ApplyEqualizer -> {
+                        EqualizerPresets.resolvePreset(act.presetName)?.let { preset ->
+                            updateEqualizer(
+                                equalizerState.value.copy(
+                                    isEnabled = true,
+                                    presetName = preset.name,
+                                    bandLevels = preset.bandLevels,
+                                    bassBoost = preset.bassBoost,
+                                    virtualizer = preset.virtualizer,
+                                    isAutoGenreEnabled = false
+                                )
+                            )
+                        }
+                    }
+                    is AiCopilotAction.SetSleepTimer -> setSleepTimer(act.minutes, 60, false)
+                    is AiCopilotAction.SavePlaylist -> createPlaylistWithSongs(act.title, "Created by Swarix AI Copilot", act.songs)
+                    is AiCopilotAction.SkipNextAndQueueSimilar -> {
+                        if (act.queueSongs.isNotEmpty()) {
+                            playSong(act.queueSongs.first(), act.queueSongs, sourceOverride = "AI_COPILOT")
+                        } else {
+                            playNext()
+                        }
+                    }
+                    is AiCopilotAction.SetAiDjMode -> {
+                        setAiDjMode(act.mode)
+                        if (act.startTracks.isNotEmpty()) {
+                            playSong(act.startTracks.first(), act.startTracks, sourceOverride = "AI_DJ")
+                        }
+                    }
+                    null -> Unit
+                }
+
+                _aiChatMessages.value = _aiChatMessages.value + AiChatMessageState(
+                    senderIsUser = false,
+                    text = response.replyText,
+                    curatedTracks = response.curatedTracks,
+                    suggestedPlaylistTitle = response.playlistTitle,
+                    actionLabel = response.actionLabel,
+                    isLoreAnswer = response.isLoreAnswer
+                )
+            } catch (e: Exception) {
+                Log.w("MainViewModel", "Swarix AI prompt processing failed: ${e.message}")
+                _aiChatMessages.value = _aiChatMessages.value + AiChatMessageState(
+                    senderIsUser = false,
+                    text = "माफ़ कीजिए, अभी प्रॉम्प्ट प्रोसेस करने में दिक्कत आई। कृपया किसी सिंगर या मूड के नाम से फिर कोशिश करें।"
+                )
+            } finally {
+                _isAiProcessing.value = false
+            }
+        }
+    }
+
     fun updateEqualizer(newState: EqualizerState) {
         _equalizerState.value = newState
         playerManager.applyEqualizerState(
@@ -1562,6 +1805,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             is com.example.speech.VoiceCommandResult.MoodRadio -> Triple("MoodRadio", result.mood, result.message)
             is com.example.speech.VoiceCommandResult.Equalizer -> Triple("Equalizer", result.updatedState.presetName, result.message)
             is com.example.speech.VoiceCommandResult.PlaybackAction -> Triple("Playback", result.action, result.message)
+            is com.example.speech.VoiceCommandResult.AiCopilotQuery -> Triple("AiCopilot", result.queryText, result.message)
             is com.example.speech.VoiceCommandResult.Unrecognized -> Triple("Unrecognized", result.spokenText, result.suggestion)
         }
         val item = VoiceCommandHistoryItem(spokenText = spokenText, resultMessage = msg, resultType = type, param = param)
@@ -1590,6 +1834,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             "MoodRadio" -> {
                 onOpenMoodRadio(item.param)
+            }
+            "AiCopilot" -> {
+                submitAiPrompt(item.param)
             }
             "Playback" -> {
                 when (item.param.lowercase()) {
@@ -1628,6 +1875,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     "previous" -> playPrevious()
                     "smart_shuffle" -> smartShuffleQueue()
                 }
+            }
+            is com.example.speech.VoiceCommandResult.AiCopilotQuery -> {
+                submitAiPrompt(result.queryText)
             }
             is com.example.speech.VoiceCommandResult.Unrecognized -> {}
         }
@@ -1732,6 +1982,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     override fun onCleared() {
         super.onCleared()
+        aiDjManager.release()
         voiceCommandManager.release()
         batteryMonitor.release()
     }

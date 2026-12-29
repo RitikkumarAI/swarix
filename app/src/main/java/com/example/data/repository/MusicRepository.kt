@@ -330,6 +330,50 @@ class MusicRepository(
         }
     }
 
+    /**
+     * Persists an AI or curated playlist along with all of its ordered tracks in Room DB.
+     */
+    suspend fun createPlaylistWithSongs(
+        name: String,
+        description: String,
+        songs: List<Song>,
+        isSmart: Boolean = true
+    ): Long {
+        return withContext(Dispatchers.IO) {
+            val cleanSongs = songs.distinctBy { it.id }
+            if (cleanSongs.isNotEmpty()) {
+                musicDao.insertSongs(cleanSongs.map { it.toEntity() })
+            }
+            val coverUri = cleanSongs.firstOrNull { it.artworkUri.isNotBlank() }?.artworkUri.orEmpty()
+            val playlistId = musicDao.insertPlaylist(
+                PlaylistEntity(
+                    name = name.ifBlank { "Swarix AI Mix" },
+                    description = description,
+                    coverUri = coverUri,
+                    isSmart = isSmart
+                )
+            )
+            cleanSongs.forEachIndexed { index, song ->
+                musicDao.addSongToPlaylist(
+                    PlaylistSongCrossRef(
+                        playlistId = playlistId,
+                        songId = song.id,
+                        orderPosition = index
+                    )
+                )
+            }
+            cleanSongs.firstOrNull()?.let { seed ->
+                ListeningHistoryService.recordInteractionEvent(
+                    musicDao,
+                    seed,
+                    eventType = InteractionEventType.PLAYLIST_ADD,
+                    source = "AI_PLAYLIST"
+                )
+            }
+            playlistId
+        }
+    }
+
     suspend fun addSongToPlaylist(playlistId: Long, songId: String) {
         withContext(Dispatchers.IO) {
             musicDao.addSongToPlaylist(PlaylistSongCrossRef(playlistId = playlistId, songId = songId))
@@ -492,6 +536,13 @@ class MusicRepository(
 
     suspend fun searchOnline(query: String): List<Song> {
         return searchOnlineDetailed(query).songs
+    }
+
+    suspend fun searchLyricsOnline(query: String, maxSongs: Int = 6): List<Song> {
+        return withContext(Dispatchers.IO) {
+            com.example.data.remote.JioSaavnService.searchByLyricsOnline(query, maxSongs)
+                .map { it.toDomain() }
+        }
     }
 
     suspend fun insertSong(song: Song) {

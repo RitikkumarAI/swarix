@@ -318,6 +318,7 @@ fun VoiceCommandSheet(
                             is VoiceCommandResult.MoodRadio -> colors.primaryAccent.copy(alpha = 0.18f)
                             is VoiceCommandResult.Equalizer -> colors.secondaryAccent.copy(alpha = 0.18f)
                             is VoiceCommandResult.PlaybackAction -> colors.elevatedSurface
+                            is VoiceCommandResult.AiCopilotQuery -> colors.primaryAccent.copy(alpha = 0.18f)
                             is VoiceCommandResult.Unrecognized -> colors.error.copy(alpha = 0.15f)
                         }
                     ) {
@@ -331,6 +332,7 @@ fun VoiceCommandSheet(
                                     is VoiceCommandResult.MoodRadio -> Icons.Default.Radio
                                     is VoiceCommandResult.Equalizer -> Icons.Default.Equalizer
                                     is VoiceCommandResult.PlaybackAction -> Icons.Default.GraphicEq
+                                    is VoiceCommandResult.AiCopilotQuery -> Icons.Default.AutoAwesome
                                     is VoiceCommandResult.Unrecognized -> Icons.Default.AutoAwesome
                                 },
                                 contentDescription = null,
@@ -338,6 +340,7 @@ fun VoiceCommandSheet(
                                     is VoiceCommandResult.MoodRadio -> colors.primaryAccent
                                     is VoiceCommandResult.Equalizer -> colors.secondaryAccent
                                     is VoiceCommandResult.PlaybackAction -> colors.primaryAccent
+                                    is VoiceCommandResult.AiCopilotQuery -> colors.primaryAccent
                                     is VoiceCommandResult.Unrecognized -> colors.error
                                 },
                                 modifier = Modifier.size(18.dp)
@@ -347,6 +350,7 @@ fun VoiceCommandSheet(
                                     is VoiceCommandResult.MoodRadio -> "Mood Radio: ${res.mood}"
                                     is VoiceCommandResult.Equalizer -> res.message
                                     is VoiceCommandResult.PlaybackAction -> res.message
+                                    is VoiceCommandResult.AiCopilotQuery -> res.message
                                     is VoiceCommandResult.Unrecognized -> res.suggestion
                                 },
                                 style = MaterialTheme.typography.bodyMedium.copy(
@@ -381,6 +385,8 @@ fun VoiceCommandSheet(
             ) {
                 val suggestions = listOf(
                     "Play Focus music",
+                    "Haryanvi workout playlist",
+                    "50/50 familiar similar mix",
                     "Boost bass",
                     "Acoustic preset",
                     "Chill mood radio",

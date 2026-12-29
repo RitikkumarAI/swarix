@@ -392,6 +392,12 @@ fun SwarixApp(mainViewModel: MainViewModel) {
                         onRefreshRecommendations = {
                             mainViewModel.refreshRecommendedForYou()
                         },
+                        timeAwareDaylist = mainViewModel.timeAwareDaylist.collectAsStateWithLifecycle().value,
+                        onPlayDaylist = { daylist ->
+                            if (daylist.songs.isNotEmpty()) {
+                                mainViewModel.playSong(daylist.songs.first(), daylist.songs, sourceOverride = "DAYLIST")
+                            }
+                        },
                         onRescanLibrary = {
                             mainViewModel.rescanLibrary()
                             scope.launch {
@@ -442,10 +448,10 @@ fun SwarixApp(mainViewModel: MainViewModel) {
                             mainViewModel.openRemotePlaylist(bundle)
                         },
                         onFavoriteToggle = { mainViewModel.toggleFavorite(it) },
-                        onSavePlaylist = { title, _ ->
-                            mainViewModel.createPlaylist(title, "Curated by Swarix AI Voice Search")
+                        onSavePlaylist = { title, songs ->
+                            mainViewModel.createPlaylistWithSongs(title, "Curated by Swarix AI Search", songs)
                             scope.launch {
-                                snackbarHostState.showSnackbar("Playlist \"$title\" saved to your Library!")
+                                snackbarHostState.showSnackbar("Playlist \"$title\" (${songs.size} songs) saved to your Library!")
                             }
                         },
                         onSearch = { mainViewModel.search(it) },
@@ -458,20 +464,54 @@ fun SwarixApp(mainViewModel: MainViewModel) {
                     visited = visitedTabs[NavItem.AI] == true
                 ) {
                     val allSongs by mainViewModel.allSongs.collectAsStateWithLifecycle()
+                    val aiMessages by mainViewModel.aiChatMessages.collectAsStateWithLifecycle()
+                    val isAiProcessing by mainViewModel.isAiProcessing.collectAsStateWithLifecycle()
+                    val selectedAiBlendMode by mainViewModel.selectedAiBlendMode.collectAsStateWithLifecycle()
+                    val aiDjMode by mainViewModel.aiDjMode.collectAsStateWithLifecycle()
+                    val aiDjCommentary by mainViewModel.aiDjCommentary.collectAsStateWithLifecycle()
+                    val timeAwareDaylist by mainViewModel.timeAwareDaylist.collectAsStateWithLifecycle()
                     SwarixAiScreen(
                         catalogSongs = allSongs,
                         currentPlayingSong = currentSong,
                         isPlaying = isPlaying,
                         onPlayPlaylist = { songs ->
                             if (songs.isNotEmpty()) {
-                                mainViewModel.playSong(songs.first(), songs)
+                                mainViewModel.playSong(songs.first(), songs, sourceOverride = "AI_COPILOT")
                             }
                         },
-                        onSongClick = { mainViewModel.playSong(it) },
-                        onSavePlaylist = { title, _ ->
-                            mainViewModel.createPlaylist(title, "Curated by Swarix AI")
+                        onSongClick = { mainViewModel.playSong(it, sourceOverride = "AI_COPILOT") },
+                        onSavePlaylist = { title, songs ->
+                            mainViewModel.createPlaylistWithSongs(title, "Curated by Swarix AI", songs)
                             scope.launch {
-                                snackbarHostState.showSnackbar("Playlist \"$title\" saved to your Library!")
+                                snackbarHostState.showSnackbar("Playlist \"$title\" (${songs.size} songs) saved to your Library!")
+                            }
+                        },
+                        chatMessages = aiMessages,
+                        isProcessing = isAiProcessing,
+                        selectedBlendMode = selectedAiBlendMode,
+                        aiDjMode = aiDjMode,
+                        aiDjCommentary = aiDjCommentary,
+                        timeAwareDaylist = timeAwareDaylist,
+                        onSelectBlendMode = { mainViewModel.setAiBlendMode(it) },
+                        onCycleAiDjMode = {
+                            mainViewModel.cycleAiDjMode()
+                            scope.launch {
+                                snackbarHostState.showSnackbar("Swarix AI DJ Host: ${mainViewModel.aiDjMode.value.displayName}")
+                            }
+                        },
+                        onSendPrompt = { prompt, mode -> mainViewModel.submitAiPrompt(prompt, mode) },
+                        onQueueNextPlaylist = { songs ->
+                            songs.asReversed().forEach { mainViewModel.playNextInQueue(it) }
+                            scope.launch {
+                                snackbarHostState.showSnackbar("Added ${songs.size} tracks up next in Queue!")
+                            }
+                        },
+                        onRemoveSongFromMessage = { msgId, songId ->
+                            mainViewModel.removeSongFromAiMessage(msgId, songId)
+                        },
+                        onPlayDaylist = { mix ->
+                            if (mix.songs.isNotEmpty()) {
+                                mainViewModel.playSong(mix.songs.first(), mix.songs, sourceOverride = "DAYLIST")
                             }
                         }
                     )
@@ -675,6 +715,8 @@ fun SwarixApp(mainViewModel: MainViewModel) {
                         explorationRatePct = explorationRatePct,
                         onExplorationRateChange = { mainViewModel.setExplorationRatePct(it) },
                         recommendationMetrics = recommendationMetrics,
+                        aiDjMode = mainViewModel.aiDjMode.collectAsStateWithLifecycle().value,
+                        onAiDjModeChange = { mode -> mainViewModel.setAiDjMode(mode) },
                         onCheckForUpdates = { mainViewModel.checkForAppUpdates(isManual = true, context = context) },
                         onBackClick = { mainViewModel.selectTab(NavItem.HOME) }
                     )
@@ -1149,6 +1191,11 @@ fun SwarixApp(mainViewModel: MainViewModel) {
                         is com.example.speech.VoiceCommandResult.MoodRadio -> "Starting ${result.mood} Mood Radio..."
                         is com.example.speech.VoiceCommandResult.Equalizer -> result.message
                         is com.example.speech.VoiceCommandResult.PlaybackAction -> result.message
+                        is com.example.speech.VoiceCommandResult.AiCopilotQuery -> {
+                            showVoiceCommandSheet = false
+                            mainViewModel.selectTab(com.example.ui.components.NavItem.AI)
+                            result.message
+                        }
                         is com.example.speech.VoiceCommandResult.Unrecognized -> result.suggestion
                     }
                     snackbarHostState.showSnackbar(msg)

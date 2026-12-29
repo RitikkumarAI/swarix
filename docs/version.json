@@ -1,8 +1,8 @@
 {
-  "versionCode": 33,
-  "versionName": "3.12",
-  "releaseTitle": "Swarix v3.12 – Apple Music Dual-Deck AutoMix Overlap, Elastic + Vector + Lyrics Search & Full Haryanvi/Bollywood Catalog",
-  "changelog": "1. Apple Music Style Dual-Deck AutoMix (Settings Toggle ON/OFF): True simultaneous second-deck overlap mixes the incoming track during the final 10s (e.g. 2:50 on a 3:00 song) using an equal-power cosine blend, with ON/OFF toggle and overlap duration selector in Settings & Crossfade\n2. Elasticsearch + Vector + Typo-Tolerant Search: Multi-field BM25 ranking, Damerau-Levenshtein & phonetic typo tolerance, interactive 'Did you mean' spell correction, and 16-d Two-Tower + trigram cosine Vector Search surfacing related similar songs\n3. Full Lyrics Search Worldwide: Search by any lyric line to match local indexed lyrics or live synchronized lyrics (LRCLIB -> 320kbps full-song JioSaavn/Audius playback)\n4. Complete Bollywood & Haryanvi Coverage + Spotify UX: Expanded Bollywood & Haryanvi singer roster with fuzzy artist lookup, live regional chart hydration, 'Discover Weekly' Two-Tower mix, 'Because You Played' Home shelf & match % badges",
-  "apkUrl": "https://github.com/RitikkumarAI/swarix/releases/download/v3.12/swarix.apk",
-  "releasePageUrl": "https://github.com/RitikkumarAI/swarix/releases/tag/v3.12"
+  "versionCode": 34,
+  "versionName": "3.13",
+  "releaseTitle": "Swarix v3.13 – Conversational AI Copilot, 4-Mode Blend (Recommended/Similar/Familiar/50-50), AI DJ Host, Daylist & Real Playlist Saving",
+  "changelog": "1. Unified Swarix AI Copilot & Playlist Editor: Natural Hindi, Hinglish & English prompting across any singer, mood, language, or lyric line with follow-up refinements (+5 more, slower, faster, remove party) & inline track removal\n2. 4-Mode AI Blend System: Curate on demand with Recommended, Similar Vibe, Familiar Favorites, and 50/50 Familiar + New Blend modes, complete with per-track explanation badges\n3. Real Playlist Save Fix & Online+Lyrics AI Fetch: Fixed 'Save Playlist' so all AI-curated songs (including freshly discovered online/LRCLIB tracks) persist cleanly inside Room DB playlists\n4. Player Action Copilot & Voice Unification: Directly apply Equalizer presets, Sleep Timers, Play Now + Similar queues, Up Next additions, and Ask Music artist/song Q&A via chat or Voice Mic\n5. Spotify Time-Aware Daylist & Optional AI DJ Host: Dynamic Morning/Afternoon/Evening/Night Daylists on Home & AI + optional TTS AI DJ Host mode (Off / Low Commentary / AI DJ Host)",
+  "apkUrl": "https://github.com/RitikkumarAI/swarix/releases/download/v3.13/swarix.apk",
+  "releasePageUrl": "https://github.com/RitikkumarAI/swarix/releases/tag/v3.13"
 }

@@ -116,6 +116,8 @@ fun HomeScreen(
     onRegenerateDailyMixes: () -> Unit = {},
     recommendedForYou: List<Song> = emptyList(),
     onRefreshRecommendations: (() -> Unit)? = null,
+    timeAwareDaylist: DailyMix? = null,
+    onPlayDaylist: ((DailyMix) -> Unit)? = null,
     onRescanLibrary: (() -> Unit)? = null,
     userName: String = "Ritik Kumar",
     userAvatar: String = "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=200&auto=format&fit=crop&q=80",
@@ -655,6 +657,81 @@ fun HomeScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                    }
+                }
+            }
+        }
+
+        // Spotify-style Time-Aware Daylist Banner
+        if (timeAwareDaylist != null && timeAwareDaylist.songs.isNotEmpty()) {
+            item {
+                Spacer(modifier = Modifier.height(14.dp))
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .bouncyClick { onPlayDaylist?.invoke(timeAwareDaylist) }
+                        .testTag("home_daylist_banner"),
+                    color = colors.elevatedSurface
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(
+                                        Color(0xFF1ED760).copy(alpha = 0.22f),
+                                        colors.primaryAccent.copy(alpha = 0.16f)
+                                    )
+                                )
+                            )
+                            .padding(14.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "TODAY'S AI DAYLIST • ${timeAwareDaylist.moodTag.uppercase()}",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = Color(0xFF1ED760),
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                )
+                                Text(
+                                    text = timeAwareDaylist.title,
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        color = colors.primaryText
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${timeAwareDaylist.subtitle} • ${timeAwareDaylist.songs.size} tracks",
+                                    style = MaterialTheme.typography.bodySmall.copy(color = colors.secondaryText),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF1ED760)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.PlayArrow,
+                                    contentDescription = "Play Daylist",
+                                    tint = Color.Black,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }

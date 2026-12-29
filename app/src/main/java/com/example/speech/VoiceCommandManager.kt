@@ -26,6 +26,7 @@ sealed class VoiceCommandResult {
     data class MoodRadio(val mood: String, val message: String) : VoiceCommandResult()
     data class Equalizer(val updatedState: EqualizerState, val message: String) : VoiceCommandResult()
     data class PlaybackAction(val action: String, val message: String) : VoiceCommandResult()
+    data class AiCopilotQuery(val queryText: String, val message: String) : VoiceCommandResult()
     data class Unrecognized(val spokenText: String, val suggestion: String) : VoiceCommandResult()
 }
 
@@ -204,6 +205,7 @@ class VoiceCommandManager(private val context: Context) {
                 is VoiceCommandResult.MoodRadio -> "Starting ${localMatch.mood} Mood Radio..."
                 is VoiceCommandResult.Equalizer -> localMatch.message
                 is VoiceCommandResult.PlaybackAction -> localMatch.message
+                is VoiceCommandResult.AiCopilotQuery -> localMatch.message
                 is VoiceCommandResult.Unrecognized -> localMatch.suggestion
             }
             onResult(localMatch)
@@ -268,7 +270,7 @@ class VoiceCommandManager(private val context: Context) {
                             VoiceCommandResult.PlaybackAction(param.lowercase(), desc.ifBlank { "Command executed: $param" })
                         }
                         else -> {
-                            VoiceCommandResult.Unrecognized(text, "Try 'Play Focus music' or 'Boost bass'")
+                            VoiceCommandResult.AiCopilotQuery(text, "Handling request via Swarix AI Copilot: \"$text\"")
                         }
                     }
 
@@ -279,6 +281,7 @@ class VoiceCommandManager(private val context: Context) {
                             is VoiceCommandResult.MoodRadio -> result.message
                             is VoiceCommandResult.Equalizer -> result.message
                             is VoiceCommandResult.PlaybackAction -> result.message
+                            is VoiceCommandResult.AiCopilotQuery -> result.message
                             is VoiceCommandResult.Unrecognized -> result.suggestion
                         }
                         onResult(result)
@@ -289,21 +292,38 @@ class VoiceCommandManager(private val context: Context) {
                 Log.w(TAG, "Gemini voice parsing skipped: ${e.message}")
             }
 
-            // Fallback if AI was unavailable or timed out
+            // Route descriptive voice prompts directly to Swarix AI Copilot instead of dropping them
             mainHandler.post {
-                val fallback = VoiceCommandResult.Unrecognized(
-                    text,
-                    "Command not recognized. Say 'Play Chill music' or 'Boost bass'."
-                )
-                _commandResult.value = fallback
+                val result = if (text.trim().length >= 3) {
+                    VoiceCommandResult.AiCopilotQuery(text.trim(), "Swarix AI Copilot curating: \"${text.trim()}\"")
+                } else {
+                    VoiceCommandResult.Unrecognized(text, "Say 'Play Chill music' or 'Make a Haryanvi workout playlist'.")
+                }
+                _commandResult.value = result
                 _isProcessing.value = false
-                _statusMessage.value = fallback.suggestion
-                onResult(fallback)
+                _statusMessage.value = when (result) {
+                    is VoiceCommandResult.AiCopilotQuery -> result.message
+                    is VoiceCommandResult.Unrecognized -> result.suggestion
+                    else -> ""
+                }
+                onResult(result)
             }
         }
     }
 
     private fun parseLocally(lower: String, currentEq: EqualizerState): VoiceCommandResult? {
+        // Explicit playlist / similar / familiar / timer / artist voice commands -> route to Swarix AI Copilot
+        val isCopilotPrompt = lower.contains("playlist") || lower.contains("mix") ||
+            lower.contains("blend") || lower.contains("similar") || lower.contains("familiar") ||
+            lower.contains("jaisa") || lower.contains("jaise") || lower.contains("haryanvi") ||
+            lower.contains("bollywood") || lower.contains("banao") || lower.contains("queue") ||
+            lower.contains("timer") || lower.contains("ai dj") || lower.contains("dj mode") ||
+            lower.contains("प्लेलिस्ट") || lower.contains("बनाओ") || lower.contains("सिमिलर") ||
+            lower.contains("फैमिलियर")
+        if (isCopilotPrompt) {
+            return VoiceCommandResult.AiCopilotQuery(lower, "Routing to Swarix AI Copilot...")
+        }
+
         // Equalizer commands
         if (lower.contains("bass boost") || lower.contains("boost bass") || lower.contains("heavy bass") || lower.contains("more bass") || lower.contains("extra bass")) {
             val preset = EqualizerPresets.resolvePreset("Bass Heavy")!!

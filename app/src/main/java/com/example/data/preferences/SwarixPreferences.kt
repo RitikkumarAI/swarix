@@ -50,6 +50,7 @@ class SwarixPreferences(private val context: Context) {
         val KEY_PREFERRED_LANGUAGES = stringSetPreferencesKey("preferred_languages")
         val KEY_APPLE_AUTOMIX = booleanPreferencesKey("apple_automix_enabled")
         val KEY_APPLE_AUTOMIX_SECONDS = intPreferencesKey("apple_automix_seconds")
+        val KEY_AI_DJ_MODE = stringPreferencesKey("ai_dj_mode")
         val KEY_BAND_LEVELS_CSV = stringPreferencesKey("eq_band_levels_csv")
         val KEY_AUTO_GENRE_EQ = booleanPreferencesKey("eq_auto_genre_enabled")
         val KEY_SOUNDSTAGE_MODE = stringPreferencesKey("soundstage_mode")
@@ -139,6 +140,21 @@ class SwarixPreferences(private val context: Context) {
     suspend fun setAppleAutomixSeconds(seconds: Int) {
         context.dataStore.edit { prefs ->
             prefs[KEY_APPLE_AUTOMIX_SECONDS] = seconds.coerceIn(4, 15)
+        }
+    }
+
+    val aiDjMode: Flow<com.example.core.ai.AiDjMode> = context.dataStore.data.map { prefs ->
+        val raw = prefs[KEY_AI_DJ_MODE] ?: "OFF"
+        try {
+            com.example.core.ai.AiDjMode.valueOf(raw)
+        } catch (_: Exception) {
+            com.example.core.ai.AiDjMode.OFF
+        }
+    }
+
+    suspend fun setAiDjMode(mode: com.example.core.ai.AiDjMode) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_AI_DJ_MODE] = mode.name
         }
     }
 

@@ -310,4 +310,70 @@ object SmartPlaylistGenerator {
             reason = "AI Smart Curated based on \"$prompt\" & your audio listening history"
         )
     }
+
+    /**
+     * Generates a Spotify Daylist-style mix tailored to the current hour of the day
+     * (Morning Focus, Afternoon Groove, Evening Drive, Late Night Chill).
+     */
+    fun generateTimeAwareDaylist(
+        hour: Int,
+        allSongs: List<Song>,
+        recentlyPlayed: List<Song>,
+        favoriteSongs: List<Song>,
+        userProfile: UserTasteProfile? = null
+    ): DailyMix {
+        val (title, targetMood, fallbackReason) = when (hour) {
+            in 5..11 -> Triple("Morning Focus & Acoustic", "Focus", "Gentle morning focus & uplifting vocals for your start")
+            in 12..16 -> Triple("Afternoon Groove Mix", "Happy", "Balanced daytime Bollywood, Pop & Desi rhythms")
+            in 17..21 -> Triple("Evening Drive & Desi Flow", "Party", "Golden-hour drive & energetic hits for your evening")
+            else -> Triple("Late Night Chill & Soul", "Chill", "Deep night-time melodies & emotional favorites")
+        }
+        val disliked = userProfile?.dislikedSongIds ?: emptySet()
+        val favIds = (favoriteSongs.map { it.id } + (userProfile?.likedSongIds ?: emptySet())).toSet()
+        val recentIds = recentlyPlayed.map { it.id }.toSet()
+        val eligible = allSongs.filter { !disliked.contains(it.id) }.ifEmpty { allSongs }
+        val ranked = eligible.sortedWith(
+            compareByDescending<Song> { it.mood.equals(targetMood, ignoreCase = true) || it.mood.contains(targetMood, ignoreCase = true) }
+                .thenByDescending { it.isFavorite || favIds.contains(it.id) }
+                .thenByDescending { recentIds.contains(it.id) }
+                .thenByDescending { it.playCount }
+        ).take(10)
+        val topArtists = ranked.map { it.artist }.distinct().take(3).joinToString(", ")
+        return DailyMix(
+            id = "daylist_${targetMood.lowercase()}",
+            mixNumber = 0,
+            title = title,
+            subtitle = topArtists.ifEmpty { "Personalized Daylist" },
+            moodTag = targetMood,
+            primaryGenre = ranked.firstOrNull()?.genre ?: "Mix",
+            coverUri = ranked.firstOrNull { it.artworkUri.isNotBlank() }?.artworkUri ?: MOOD_COVERS[targetMood] ?: "",
+            gradientStart = Color(0xFF1ED760),
+            gradientEnd = Color(0xFF121820),
+            songs = ranked,
+            reason = fallbackReason
+        )
+    }
+
+    data class AiQuickActivityPrompt(
+        val id: String,
+        val emoji: String,
+        val title: String,
+        val subtitle: String,
+        val prompt: String
+    )
+
+    fun getOneTapActivityPrompts(hour: Int): List<AiQuickActivityPrompt> {
+        val daylistCard = when (hour) {
+            in 5..11 -> AiQuickActivityPrompt("day_now", "☀️", "Morning Flow", "Focus & light hits", "Make a morning acoustic and focus playlist")
+            in 12..16 -> AiQuickActivityPrompt("day_now", "⚡", "Afternoon Boost", "Upbeat mix", "Create a fresh Bollywood and Pop mix for afternoon")
+            in 17..21 -> AiQuickActivityPrompt("day_now", "🌆", "Evening Drive", "Sunset & Desi vibe", "Make an evening drive playlist with familiar and similar songs")
+            else -> AiQuickActivityPrompt("day_now", "🌙", "Late Night Chill", "Soft & soulful", "Make a late night chill and romantic playlist")
+        }
+        return listOf(
+            daylistCard,
+            AiQuickActivityPrompt("blend_mix", "🔀", "50/50 Blend", "Familiar + Similar", "Mix 50% my familiar favorite songs and 50% similar new songs"),
+            AiQuickActivityPrompt("similar_now", "🎵", "Similar To Playing", "Matched audio vibe", "Create a playlist of songs similar to what I am listening to now"),
+            AiQuickActivityPrompt("haryanvi_power", "🔥", "Haryanvi & Desi", "Workout & Swag", "Make a high energy Haryanvi workout playlist with Masoom Sharma vibe")
+        )
+    }
 }
