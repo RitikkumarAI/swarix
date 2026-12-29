@@ -1,0 +1,8 @@
+{
+  "versionCode": 38,
+  "versionName": "3.17",
+  "releaseTitle": "Swarix v3.17 \u2013 Desktop Settings, Instant Live Auto-Updates, Devanagari Lyric Search & Horror/Punjabi/Romantic Catalog",
+  "changelog": "1. Mac & Desktop Settings + Instant Live Update Notifications: Added full Settings panel on Mac/Desktop mirroring Mobile (8K DSP, Bass Heavy, Seamless Track Sync toggle + overlap slider, Bitrate 320/160/96, Auto-Update banner toggle, multi-OS downloads, and 1-click live Mac updater) + live screen-top update notifications on both Mac & Android\n2. Missing Songs, Actors, Horror Movies & Punjabi Expansion: Added Devanagari lyric transliteration + SoundCloud full-length AAC/.m3u8 Media3 HLS streaming so '\u0924\u0947\u0930\u0940 \u092f\u093e\u0926\u094b\u0902 \u0938\u0947 \u0926\u0942\u0930\u0940 \u092c\u0947\u0939\u0924\u0930 \u0939\u0948' (Teri Yaadon Se - Blood Money) & '\u091c\u094b \u0924\u0947\u0930\u0947 \u0938\u0902\u0917 \u0915\u093e\u091f\u0947 \u0930\u093e\u0924\u0947\u0902' (Jo Tere Sang - Blood Money) play cleanly\n3. Clickable Movie & Album Cards in Search: Searching by movie name (Blood Money, 1920, Raaz, Horror Movies, Kunal Khemu, Mustafa Zahid, Pranay M. Rijia, Punjabi hits) now returns direct clickable Movie/Album cards opening all soundtrack tracks",
+  "apkUrl": "https://github.com/RitikkumarAI/swarix/releases/download/v3.17/swarix.apk",
+  "releasePageUrl": "https://github.com/RitikkumarAI/swarix/releases/tag/v3.17"
+}
