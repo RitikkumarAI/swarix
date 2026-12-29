@@ -101,6 +101,7 @@ fun SearchScreen(
     recentlyPlayed: List<Song> = emptyList(),
     onlineResults: List<Song> = emptyList(),
     onlinePlaylists: List<com.example.data.repository.ArtistPlaylistBundle> = emptyList(),
+    onlineAlbums: List<com.example.data.repository.ArtistAlbumItem> = emptyList(),
     isSearchingOnline: Boolean = false,
     userProfile: UserTasteProfile? = null,
     personalizationEnabled: Boolean = true,
@@ -108,6 +109,7 @@ fun SearchScreen(
     onArtistClick: (String) -> Unit,
     onArtistProfileClick: ((String, String) -> Unit)? = null,
     onRemotePlaylistClick: ((com.example.data.repository.ArtistPlaylistBundle) -> Unit)? = null,
+    onOnlineAlbumClick: ((com.example.data.repository.ArtistAlbumItem) -> Unit)? = null,
     onFavoriteToggle: (Song) -> Unit,
     onSavePlaylist: ((String, List<Song>) -> Unit)? = null,
     onSearch: (String) -> Unit,
@@ -1153,6 +1155,80 @@ fun SearchScreen(
                 }
             }
 
+            if (onlineAlbums.isNotEmpty() && (selectedFilter == "All" || selectedFilter == "Albums")) {
+                item {
+                    Text(
+                        text = "Movies & Albums (${onlineAlbums.size})",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            color = colors.primaryText
+                        ),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
+                }
+
+                item {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(onlineAlbums, key = { "search_alb_${it.id}_${it.title}" }) { album ->
+                            Surface(
+                                modifier = Modifier
+                                    .width(150.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable {
+                                        if (onOnlineAlbumClick != null) {
+                                            onOnlineAlbumClick(album)
+                                        } else {
+                                            searchQuery = album.title
+                                            onSearch(album.title)
+                                        }
+                                    },
+                                color = colors.elevatedSurface
+                            ) {
+                                Column(modifier = Modifier.padding(8.dp)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(134.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(colors.surface)
+                                    ) {
+                                        AsyncImage(
+                                            model = album.artworkUri,
+                                            contentDescription = album.title,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = album.title,
+                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            color = colors.primaryText,
+                                            fontSize = 12.sp
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = if (album.tracks.isNotEmpty()) "${album.tracks.size} movie songs" else "Tap for full movie album",
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            color = colors.secondaryText,
+                                            fontSize = 11.sp
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
+            }
+
             if (onlinePlaylists.isNotEmpty() && (selectedFilter == "All" || selectedFilter == "Playlists")) {
                 item {
                     Text(
@@ -1467,6 +1543,64 @@ fun SearchScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
+                        }
+                    }
+                }
+            }
+
+            // Movies, Horror, Punjabi & Romantic Quick Discover
+            item {
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    text = "Movies, Horror, Punjabi & Romantic",
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        color = colors.primaryText
+                    ),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                )
+            }
+
+            item {
+                val quickDiscoverTags = remember {
+                    listOf(
+                        "Mustafa Zahid",
+                        "Blood Money",
+                        "Horror Movies",
+                        "Punjabi Hits",
+                        "Kunal Khemu",
+                        "Pranay M. Rijia",
+                        "1920 Evil Returns",
+                        "Raaz",
+                        "Romantic Hits",
+                        "Arjan Dhillon",
+                        "Babbu Maan"
+                    )
+                }
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(quickDiscoverTags, key = { "quick_disc_$it" }) { tag ->
+                        Surface(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(18.dp))
+                                .border(1.dp, colors.primaryAccent.copy(alpha = 0.4f), RoundedCornerShape(18.dp))
+                                .clickable {
+                                    searchQuery = tag
+                                    onSearch(tag)
+                                },
+                            color = colors.elevatedSurface,
+                            shape = RoundedCornerShape(18.dp)
+                        ) {
+                            Text(
+                                text = tag,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    color = colors.primaryText,
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                            )
                         }
                     }
                 }

@@ -146,10 +146,73 @@ while ($http.IsListening) {
             $resp.ContentLength64 = $bytes.Length
             $resp.OutputStream.Write($bytes, 0, $bytes.Length)
         }
+        elseif ($path -eq "/health") {
+            $bytes = [System.Text.Encoding]::UTF8.GetBytes('{"ok":true,"version":"3.17"}')
+            $resp.ContentType = "application/json"
+            $resp.ContentLength64 = $bytes.Length
+            $resp.OutputStream.Write($bytes, 0, $bytes.Length)
+        }
+        elseif ($path -eq "/api/version") {
+            $bytes = [System.Text.Encoding]::UTF8.GetBytes('{"version":"3.17","build":"38"}')
+            $resp.ContentType = "application/json"
+            $resp.ContentLength64 = $bytes.Length
+            $resp.OutputStream.Write($bytes, 0, $bytes.Length)
+        }
+        elseif ($path -eq "/api/update/check") {
+            $localVer = "3.17"
+            $remoteVer = $localVer
+            $rTitle = "Swarix v3.17"
+            $changelog = ""
+            try {
+                $cb = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+                $vj = ($client.GetStringAsync("https://raw.githubusercontent.com/RitikkumarAI/swarix/main/docs/version.json?cb=$cb").Result | ConvertFrom-Json)
+                if ($vj.versionName) {
+                    $remoteVer = ("" + $vj.versionName).TrimStart("v")
+                    if ($vj.releaseTitle) { $rTitle = "" + $vj.releaseTitle }
+                    if ($vj.changelog) { $changelog = "" + $vj.changelog }
+                }
+            } catch {}
+            $hasUpd = ([version]($remoteVer -replace '[^0-9.]', '')) -gt ([version]($localVer -replace '[^0-9.]', ''))
+            $outJson = (@{
+                currentVersion = $localVer
+                latestVersion = $remoteVer
+                hasUpdate = $hasUpd
+                releaseTitle = $rTitle
+                changelog = $changelog
+                releaseUrl = "https://github.com/RitikkumarAI/swarix/releases/latest"
+            } | ConvertTo-Json -Compress)
+            $bytes = [System.Text.Encoding]::UTF8.GetBytes($outJson)
+            $resp.ContentType = "application/json"
+            $resp.ContentLength64 = $bytes.Length
+            $resp.OutputStream.Write($bytes, 0, $bytes.Length)
+        }
+        elseif ($path -eq "/api/album") {
+            $aid = if ($req.QueryString["id"]) { $req.QueryString["id"] } else { "" }
+            $tracks = @()
+            $albTitle = if ($req.QueryString["title"]) { $req.QueryString["title"] } else { "Album" }
+            $albArt = ""
+            if ($aid) {
+                try {
+                    $dJson = ($client.GetStringAsync("https://www.jiosaavn.com/api.php?__call=content.getAlbumDetails&_format=json&_marker=0&api_version=4&ctx=android&albumid=$aid").Result | ConvertFrom-Json)
+                    if ($dJson.title) { $albTitle = "" + $dJson.title }
+                    if ($dJson.image) { $albArt = (("" + $dJson.image) -replace "^http://", "https://" -replace "150x150", "500x500") }
+                    foreach ($item in $dJson.list) {
+                        $obj = Parse-SaavnItem $item
+                        if ($obj) { $tracks += $obj }
+                    }
+                } catch {}
+            }
+            $outJson = (@{ id = $aid; title = $albTitle; artworkUri = $albArt; tracks = @($tracks) } | ConvertTo-Json -Depth 6 -Compress)
+            $bytes = [System.Text.Encoding]::UTF8.GetBytes($outJson)
+            $resp.ContentType = "application/json"
+            $resp.ContentLength64 = $bytes.Length
+            $resp.OutputStream.Write($bytes, 0, $bytes.Length)
+        }
         elseif ($path -eq "/api/saavn") {
             $rawQ = if ($req.QueryString["q"]) { $req.QueryString["q"] } else { "" }
             $q = [Uri]::EscapeDataString($rawQ)
             $all = @()
+            $albumsMeta = @()
             foreach ($p in @(1, 2)) {
                 try {
                     $apiUrl = "https://www.jiosaavn.com/api.php?__call=search.getResults&q=$q&_format=json&_marker=0&api_version=4&ctx=android&n=30&p=$p"
@@ -160,6 +223,28 @@ while ($http.IsListening) {
                     }
                 } catch {}
             }
+            try {
+                $albSearch = ($client.GetStringAsync("https://www.jiosaavn.com/api.php?__call=search.getAlbumResults&q=$q&_format=json&_marker=0&api_version=4&ctx=android&n=5&p=1").Result | ConvertFrom-Json)
+                foreach ($aItem in ($albSearch.results | Select-Object -First 4)) {
+                    if ($aItem.id -and $aItem.title) {
+                        $imgA = (("" + $aItem.image) -replace "^http://", "https://" -replace "150x150", "500x500")
+                        $albumsMeta += [PSCustomObject]@{
+                            id = "" + $aItem.id
+                            title = "" + $aItem.title
+                            subtitle = if ($aItem.more_info.music) { "" + $aItem.more_info.music } else { "Original Soundtrack" }
+                            year = "" + $aItem.year
+                            artworkUri = $imgA
+                        }
+                        if ($albumsMeta.Count -le 2) {
+                            $dJson = ($client.GetStringAsync("https://www.jiosaavn.com/api.php?__call=content.getAlbumDetails&_format=json&_marker=0&api_version=4&ctx=android&albumid=$($aItem.id)").Result | ConvertFrom-Json)
+                            foreach ($li in $dJson.list) {
+                                $obj = Parse-SaavnItem $li
+                                if ($obj) { $all += $obj }
+                            }
+                        }
+                    }
+                }
+            } catch {}
             $byKey = @{}
             $keys = New-Object System.Collections.Generic.List[string]
             foreach ($t in $all) {
@@ -172,7 +257,7 @@ while ($http.IsListening) {
                 }
             }
             $tracks = $keys | ForEach-Object { $byKey[$_] } | Sort-Object { -(Get-AlbumScore $_ $rawQ) }
-            $outJson = (@{ tracks = @($tracks) } | ConvertTo-Json -Depth 6 -Compress)
+            $outJson = (@{ tracks = @($tracks); albums = @($albumsMeta) } | ConvertTo-Json -Depth 6 -Compress)
             $bytes = [System.Text.Encoding]::UTF8.GetBytes($outJson)
             $resp.ContentType = "application/json"
             $resp.ContentLength64 = $bytes.Length

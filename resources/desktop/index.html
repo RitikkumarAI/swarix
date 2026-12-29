@@ -1262,6 +1262,73 @@
       padding-left: 12px;
     }
 
+    .live-update-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin: 0 22px 10px;
+      padding: 10px 16px;
+      border-radius: 12px;
+      background: linear-gradient(90deg, rgba(238, 208, 142, 0.20), rgba(30, 215, 96, 0.12));
+      border: 1px solid rgba(238, 208, 142, 0.45);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+      flex-shrink: 0;
+    }
+    .live-update-banner.visible { display: flex; }
+    .settings-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 16px;
+      padding: 18px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .settings-row-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 10px 0;
+      border-top: 1px solid rgba(255,255,255,0.06);
+    }
+    .settings-row-item:first-child { border-top: none; padding-top: 0; }
+    .sw-toggle {
+      width: 44px;
+      height: 24px;
+      border-radius: 99px;
+      background: rgba(255,255,255,0.16);
+      position: relative;
+      cursor: pointer;
+      border: none;
+      transition: 0.2s ease;
+      flex-shrink: 0;
+    }
+    .sw-toggle.on { background: var(--gold); }
+    .sw-toggle::after {
+      content: '';
+      position: absolute;
+      top: 3px;
+      left: 3px;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #FFF;
+      transition: 0.2s ease;
+    }
+    .sw-toggle.on::after { transform: translateX(20px); background: #14120B; }
+    .nav-upd-pill {
+      margin-left: auto;
+      padding: 2px 7px;
+      border-radius: 99px;
+      background: var(--green);
+      color: #08120B;
+      font-size: 9.5px;
+      font-weight: 800;
+      display: none;
+    }
+    .nav-upd-pill.visible { display: inline-block; }
     .toast {
       position: fixed;
       bottom: 88px;
@@ -1324,6 +1391,11 @@
             <svg width="17" height="17" fill="currentColor" viewBox="0 0 24 24"><path d="M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-3 9h-2v4.5a2.5 2.5 0 1 1-1-2V7h4v4h-1z"/></svg>
             <span>Your Library</span>
           </button>
+          <button class="nav-item" data-view="settings" onclick="switchView('settings')">
+            <svg width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.79 1 1.44 1.07H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            <span>Settings</span>
+            <span id="navUpdateBadge" class="nav-upd-pill">UPD</span>
+          </button>
         </div>
 
         <div class="sidebar-divider"></div>
@@ -1361,11 +1433,26 @@
           </div>
 
           <div class="topbar-right">
-            <button class="bell-btn" title="Notifications & Updates" onclick="showToast('Swarix v3.16 Desktop • 8K Float DSP Ready')">
+            <button class="bell-btn" id="bellBtn" title="Check Updates & Notifications" onclick="onBellUpdateClick()">
               <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
-              <span class="bell-dot"></span>
+              <span class="bell-dot" id="bellDot"></span>
             </button>
-            <button class="avatar-btn" title="Profile & Apps" onclick="openDownloadsModal()">R</button>
+            <button class="avatar-btn" title="Settings & Profile" onclick="switchView('settings')">R</button>
+          </div>
+        </div>
+
+        <div id="liveUpdateBanner" class="live-update-banner">
+          <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
+            <span style="font-size:18px;color:var(--gold);">✦</span>
+            <div style="min-width:0;">
+              <div id="bannerUpdTitle" style="font-size:13px;font-weight:800;color:#FFF;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">New Swarix Update Available!</div>
+              <div id="bannerUpdSub" style="font-size:11.5px;color:var(--gold);">Latest improvements, new songs & stability fixes ready</div>
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+            <button class="hero-btn" style="padding:6px 14px;font-size:12px;" onclick="installDesktopUpdate()">Update Now</button>
+            <button class="chip" onclick="switchView('settings')">Details</button>
+            <button class="icon-btn-sm" title="Dismiss" onclick="dismissUpdateBanner()">✕</button>
           </div>
         </div>
 
@@ -1473,18 +1560,30 @@
               </div>
             </div>
             <div class="chip-row">
-              <button class="chip active" onclick="runLiveSearch('Arijit Singh Bollywood Hits', this)">Arijit Singh</button>
-              <button class="chip" onclick="runLiveSearch('90s Bollywood Classics', this)">90s Bollywood</button>
+              <button class="chip active" onclick="runLiveSearch('Mustafa Zahid Hits', this)">Mustafa Zahid</button>
+              <button class="chip" onclick="runLiveSearch('Blood Money Movie Songs', this)">Blood Money</button>
+              <button class="chip" onclick="runLiveSearch('Bollywood Horror Movies', this)">Horror Movies</button>
+              <button class="chip" onclick="runLiveSearch('Punjabi Hits', this)">Punjabi Hits</button>
+              <button class="chip" onclick="runLiveSearch('Arijit Singh Bollywood Hits', this)">Arijit Singh</button>
+              <button class="chip" onclick="runLiveSearch('Kunal Khemu Movie Songs', this)">Kunal Khemu</button>
+              <button class="chip" onclick="runLiveSearch('1920 Evil Returns', this)">1920 Evil Returns</button>
+              <button class="chip" onclick="runLiveSearch('Raaz Movie Songs', this)">Raaz</button>
+              <button class="chip" onclick="runLiveSearch('Awarapan', this)">Awarapan</button>
+              <button class="chip" onclick="runLiveSearch('Murder 2', this)">Murder 2</button>
               <button class="chip" onclick="runLiveSearch('Shreya Ghoshal', this)">Shreya Ghoshal</button>
               <button class="chip" onclick="runLiveSearch('KK Bollywood Hits', this)">KK</button>
-              <button class="chip" onclick="runLiveSearch('Sonu Nigam', this)">Sonu Nigam</button>
-              <button class="chip" onclick="runLiveSearch('Atif Aslam', this)">Atif Aslam</button>
+              <button class="chip" onclick="runLiveSearch('Arjan Dhillon', this)">Arjan Dhillon</button>
+              <button class="chip" onclick="runLiveSearch('Diljit Dosanjh', this)">Diljit Dosanjh</button>
               <button class="chip" onclick="runLiveSearch('Bintu Pabra', this)">Bintu Pabra</button>
               <button class="chip" onclick="runLiveSearch('Masoom Sharma', this)">Masoom Sharma</button>
-              <button class="chip" onclick="runLiveSearch('Sidhu Moose Wala', this)">Sidhu Moose Wala</button>
-              <button class="chip" onclick="runLiveSearch('Karan Aujla', this)">Karan Aujla</button>
             </div>
             <div id="searchArtistSpotlight" style="display:none;"></div>
+            <div id="searchAlbumsSection" style="display:none;">
+              <div class="sec-head" style="margin-bottom:8px;">
+                <div class="sec-title-wrap"><h2>🎬 Matching Movies &amp; Albums</h2></div>
+              </div>
+              <div class="card-row-sq" id="searchAlbumsRow"></div>
+            </div>
             <div id="searchResultsList" style="display:flex;flex-direction:column;gap:8px;"></div>
           </section>
 
@@ -1533,6 +1632,104 @@
               <button class="hero-btn" style="padding:6px 14px;" onclick="playCurrentPlaylistAll()">▶ Play All</button>
             </div>
             <div id="libraryTracksList" style="display:flex;flex-direction:column;gap:8px;"></div>
+          </section>
+
+          <!-- ---------- SETTINGS & AUTO-UPDATE VIEW ---------- -->
+          <section id="view-settings" class="view-panel">
+            <div class="sec-head">
+              <div class="sec-title-wrap">
+                <h2>⚙️ Swarix Settings &amp; App Updates</h2>
+                <div class="sec-subtitle">Manage desktop audio engine, Seamless Track Sync, streaming bitrate &amp; instant Mac updates</div>
+              </div>
+            </div>
+
+            <div class="settings-card" style="border-color:rgba(238,208,142,0.35);">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+                <div>
+                  <div style="font-size:11px;font-weight:800;color:var(--gold);letter-spacing:0.8px;">APP VERSION &amp; LIVE AUTO-UPDATE</div>
+                  <div id="settingsCurrentVer" style="font-size:18px;font-weight:800;color:#FFF;margin-top:2px;">Swarix v3.17 (Build 38)</div>
+                  <div id="settingsUpdateStatus" style="font-size:12px;color:var(--text-secondary);margin-top:3px;">Checking GitHub Releases for latest version...</div>
+                </div>
+                <div style="display:flex;gap:8px;">
+                  <button class="chip" onclick="checkDesktopUpdate(false)">↻ Check for Updates</button>
+                  <button id="settingsUpdateBtn" class="hero-btn" style="padding:7px 16px;" onclick="installDesktopUpdate()">Update Now</button>
+                </div>
+              </div>
+              <div id="settingsChangelogBox" style="display:none;font-size:12px;color:var(--text-secondary);background:rgba(255,255,255,0.04);padding:10px 12px;border-radius:10px;white-space:pre-line;"></div>
+              <div class="settings-row-item">
+                <div>
+                  <div style="font-size:13.5px;font-weight:700;">Automatic Screen Update Alerts</div>
+                  <div style="font-size:11.5px;color:var(--text-secondary);">Show instant top update banner whenever a new Swarix version ships</div>
+                </div>
+                <button id="toggleAutoUpdBtn" class="sw-toggle on" onclick="toggleAutoUpdatePref()"></button>
+              </div>
+            </div>
+
+            <div class="settings-card">
+              <div style="font-size:11px;font-weight:800;color:var(--gold);letter-spacing:0.8px;">AUDIO STUDIO &amp; SEAMLESS TRACK SYNC</div>
+              <div class="settings-row-item">
+                <div>
+                  <div style="font-size:13.5px;font-weight:700;">8K Float 10-Band DSP &amp; Master Limiter</div>
+                  <div style="font-size:11.5px;color:var(--text-secondary);">Real-time parametric sculpting &amp; tunable Bass Heavy mode</div>
+                </div>
+                <div style="display:flex;align-items:center;gap:10px;">
+                  <button class="chip" onclick="openEqModal()">Configure EQ</button>
+                  <button id="settingsDspToggle" class="sw-toggle" onclick="toggleDspEngine()"></button>
+                </div>
+              </div>
+              <div class="settings-row-item">
+                <div>
+                  <div style="font-size:13.5px;font-weight:700;">Bass Heavy Sub-Bass Boost</div>
+                  <div style="font-size:11.5px;color:var(--text-secondary);">Deep 78Hz sub-bass warmth with crisp vocal midrange</div>
+                </div>
+                <button id="settingsBassToggle" class="sw-toggle" onclick="toggleBassMode()"></button>
+              </div>
+              <div class="settings-row-item">
+                <div>
+                  <div style="font-size:13.5px;font-weight:700;">Seamless Track Sync</div>
+                  <div style="font-size:11.5px;color:var(--text-secondary);">Apple-style smooth cross-fade into the next song near track end</div>
+                </div>
+                <button id="settingsSyncToggle" class="sw-toggle on" onclick="toggleTrackSync()"></button>
+              </div>
+              <div class="tone-slider-row">
+                <label>Sync Overlap Duration</label>
+                <input id="settingsSyncSlider" type="range" min="4" max="15" step="1" value="8" oninput="setTrackSyncSeconds(this.value)" />
+                <span id="settingsSyncVal" style="width:44px;text-align:right;color:var(--gold);font-weight:700;">8s</span>
+              </div>
+              <div class="settings-row-item">
+                <div>
+                  <div style="font-size:13.5px;font-weight:700;">Streaming Bitrate Quality</div>
+                  <div style="font-size:11.5px;color:var(--text-secondary);">Applies automatically across Mac, Windows &amp; Web playback</div>
+                </div>
+                <div class="chip-row" id="qualityChips">
+                  <button class="chip active" data-q="320" onclick="setStreamQuality('320', this)">320 kbps HD</button>
+                  <button class="chip" data-q="160" onclick="setStreamQuality('160', this)">160 kbps High</button>
+                  <button class="chip" data-q="96" onclick="setStreamQuality('96', this)">96 kbps Saver</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="settings-card">
+              <div style="font-size:11px;font-weight:800;color:var(--gold);letter-spacing:0.8px;">DOWNLOADS FOR ALL DEVICES</div>
+              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;">
+                <a class="track-list-row" style="text-decoration:none;color:#FFF;" href="https://github.com/RitikkumarAI/swarix/releases/latest/download/swarix.apk">
+                  <span style="font-size:22px;">📱</span>
+                  <div><div class="q-title">Android APK (swarix.apk)</div><div class="q-sub">v3.17 Mobile Release</div></div>
+                </a>
+                <a class="track-list-row" style="text-decoration:none;color:#FFF;" href="https://github.com/RitikkumarAI/swarix/releases/latest/download/swarix.dmg">
+                  <span style="font-size:22px;"></span>
+                  <div><div class="q-title">Mac App Installer (swarix.dmg)</div><div class="q-sub">Universal Apple Silicon &amp; Intel</div></div>
+                </a>
+                <a class="track-list-row" style="text-decoration:none;color:#FFF;" href="https://github.com/RitikkumarAI/swarix/releases/latest/download/swarix.exe">
+                  <span style="font-size:22px;">🪟</span>
+                  <div><div class="q-title">Windows Desktop (swarix.exe)</div><div class="q-sub">Standalone Desktop App</div></div>
+                </a>
+                <a class="track-list-row" style="text-decoration:none;color:#FFF;" href="https://github.com/RitikkumarAI/swarix/releases/latest/download/swarix-ios.mobileconfig">
+                  <span style="font-size:22px;">🍏</span>
+                  <div><div class="q-title">iOS WebClip (.mobileconfig)</div><div class="q-sub">iPhone / iPad App</div></div>
+                </a>
+              </div>
+            </div>
           </section>
         </div>
       </main>
@@ -1753,7 +1950,7 @@
     <div class="modal-card">
       <div class="modal-head">
         <div>
-          <h2 style="font-size:18px;font-weight:800;color:var(--gold);">Swarix Native Apps (v3.16)</h2>
+          <h2 style="font-size:18px;font-weight:800;color:var(--gold);">Swarix Native Apps (v3.17)</h2>
           <p style="font-size:12px;color:var(--text-secondary);">Install Swarix directly on Android, macOS, Windows, or iPhone</p>
         </div>
         <button class="icon-btn-sm" onclick="closeModal('downloadsModal')">✕</button>
@@ -1833,9 +2030,14 @@
       { name: 'Alka Yagnik', portraitUri: 'https://c.saavncdn.com/artists/Alka_Yagnik_002_20220314192930_500x500.webp' },
       { name: 'Mohit Chauhan', portraitUri: 'https://c.saavncdn.com/artists/Mohit_Chauhan_500x500.webp' },
       { name: 'Atif Aslam', portraitUri: '' },
+      { name: 'Mustafa Zahid', portraitUri: '' },
+      { name: 'Pranay M. Rijia', portraitUri: '' },
       { name: 'Jubin Nautiyal', portraitUri: '' },
+      { name: 'Ankit Tiwari', portraitUri: '' },
       { name: 'Karan Aujla', portraitUri: '' },
       { name: 'Sidhu Moose Wala', portraitUri: '' },
+      { name: 'Diljit Dosanjh', portraitUri: '' },
+      { name: 'Arjan Dhillon', portraitUri: '' },
       { name: 'Masoom Sharma', portraitUri: 'https://c.saavncdn.com/artists/Masoom_Sharma_003_20250619064935_500x500.webp' },
       { name: 'Bintu Pabra', portraitUri: 'https://c.saavncdn.com/artists/Bintu_Pabra_002_20251222112416_500x500.jpg' },
       { name: 'Amit Saini Rohtakiya', portraitUri: 'https://c.saavncdn.com/artists/Amit_Saini_Rohtakiya_003_20260410063653_500x500.webp' }
@@ -1912,6 +2114,12 @@
       bassMode: false,
       activePreset: '8K Ultra Studio Master',
       eqBands: [...EQ_PRESETS['8K Ultra Studio Master'].bands],
+      trackSyncEnabled: localStorage.getItem('swx_track_sync') !== 'false',
+      trackSyncSeconds: Number(localStorage.getItem('swx_track_sync_sec') || '8'),
+      streamQuality: localStorage.getItem('swx_quality') || '320',
+      autoCheckUpdates: localStorage.getItem('swx_auto_upd') !== 'false',
+      appVersion: '3.17',
+      updateInfo: null,
       lyrics: [],
       lastAiTracks: []
     };
@@ -2106,15 +2314,51 @@
     }
 
     // =========================================================================
-    // LIVE MULTI-SOURCE SEARCH, AUTHENTIC COVERS & STREAMING
+    // LIVE MULTI-SOURCE SEARCH, DEVANAGARI TRANSLITERATION & STREAMING
     // =========================================================================
     function buildStreamUrl(rawUrl, forceProxy = false) {
       if (!rawUrl) return '';
+      if (rawUrl.startsWith('/api/') || rawUrl.includes('.m3u8') || rawUrl.includes('sndcdn.com') || rawUrl.includes('soundcloud.cloud')) return rawUrl;
       if (!IS_LOCAL_PROXY) return rawUrl;
       if (forceProxy || state.dspEnabled || state.bassMode || audioCtx !== null) {
         return '/api/stream?url=' + encodeURIComponent(rawUrl);
       }
       return rawUrl;
+    }
+
+    function transliterateHindi(text) {
+      if (!/[\u0900-\u097F]/.test(text || '')) return text;
+      const indep = {'अ':'a','आ':'aa','इ':'i','ई':'ee','उ':'u','ऊ':'oo','ऋ':'ri','ए':'e','ऐ':'ai','ओ':'o','औ':'au'};
+      const cons = {'क':'k','ख':'kh','ग':'g','घ':'gh','ङ':'n','च':'ch','छ':'chh','ज':'j','झ':'jh','ञ':'n','ट':'t','ठ':'th','ड':'d','ढ':'dh','ण':'n','त':'t','थ':'th','द':'d','ध':'dh','न':'n','प':'p','फ':'ph','ब':'b','भ':'bh','म':'m','य':'y','र':'r','ल':'l','व':'v','श':'sh','ष':'sh','स':'s','ह':'h','क़':'q','ख़':'kh','ग़':'gh','ज़':'z','ड़':'r','ढ़':'rh','फ़':'f'};
+      const matra = {'ा':'a','ि':'i','ी':'i','ु':'u','ू':'u','ृ':'ri','े':'e','ै':'ai','ो':'o','ौ':'au'};
+      let out = '';
+      const chars = Array.from(text);
+      for (let i = 0; i < chars.length; i++) {
+        const ch = chars[i];
+        const next = chars[i + 1];
+        if (ch === '्') continue;
+        if (ch === 'ं' || ch === 'ँ') { out += 'n'; continue; }
+        if (indep[ch]) { out += indep[ch]; continue; }
+        let c = cons[ch];
+        if (c) {
+          let jump = i + 1;
+          if (next === '़') {
+            c = cons[ch + '़'] || c;
+            jump = i + 2;
+          }
+          const nx = chars[jump];
+          if (nx === '्') { out += c; i = jump; }
+          else if (matra[nx]) { out += c + matra[nx]; i = jump; }
+          else {
+            const wordEnd = !nx || !/[\u0900-\u097F]/.test(nx);
+            out += c + (wordEnd ? '' : 'a');
+            i = jump - 1;
+          }
+          continue;
+        }
+        if (!matra[ch] && !/[\u0900-\u097F]/.test(ch)) out += ch;
+      }
+      return out.replace(/\s+/g, ' ').trim();
     }
 
     function matchLocalVerifiedSeeds(query) {
@@ -2130,24 +2374,27 @@
       });
     }
 
-    async function apiSearchSongs(query, limit = 18) {
-      const q = (query || '').trim();
-      if (!q) return [];
+    async function apiSearchBundle(query, limit = 24) {
+      const raw = (query || '').trim();
+      const q = transliterateHindi(raw) || raw;
+      if (!q) return { tracks: [], albums: [] };
       let combined = [];
+      let albums = [];
 
       if (IS_LOCAL_PROXY) {
         try {
-          const res = await fetch('/api/saavn?q=' + encodeURIComponent(q) + '&limit=' + limit);
+          const res = await fetch('/api/saavn?q=' + encodeURIComponent(raw) + '&limit=' + limit + '&quality=' + encodeURIComponent(state.streamQuality || '320'));
           if (res.ok) {
             const data = await res.json();
+            if (Array.isArray(data.albums)) albums = data.albums;
             if (Array.isArray(data.tracks) && data.tracks.length > 0) combined = data.tracks;
           }
         } catch (e) { console.warn('Local saavn proxy error', e); }
       }
 
-      if (combined.length > 0) return combined;
+      if (combined.length > 0) return { tracks: combined, albums };
 
-      // Audius public lossless/high-res indie & creator API
+      // Audius & Local & iTunes Web Fallbacks
       try {
         const res = await fetch('https://discoveryprovider.audius.co/v1/tracks/search?query=' + encodeURIComponent(q) + '&app_name=Swarix');
         if (res.ok) {
@@ -2192,7 +2439,12 @@
         }
       } catch (_) {}
 
-      return combined.slice(0, limit);
+      return { tracks: combined.slice(0, limit), albums };
+    }
+
+    async function apiSearchSongs(query, limit = 18) {
+      const b = await apiSearchBundle(query, limit);
+      return b.tracks;
     }
 
     async function fetchArtistProfile(artistName) {
@@ -2291,6 +2543,38 @@
     // =========================================================================
     let streamCandidates = [];
     let streamCandidateIdx = 0;
+    let activeHls = null;
+
+    async function attachAudioUrl(url) {
+      if (activeHls) {
+        try { activeHls.destroy(); } catch (_) {}
+        activeHls = null;
+      }
+      if (!url) return;
+      const isHls = url.includes('/api/sc/play') || url.includes('.m3u8');
+      if (isHls && !audio.canPlayType('application/vnd.apple.mpegurl')) {
+        if (!window.Hls) {
+          await new Promise((resolve) => {
+            const s = document.createElement('script');
+            s.src = 'https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js';
+            s.onload = resolve;
+            s.onerror = resolve;
+            document.head.appendChild(s);
+          });
+        }
+        if (window.Hls && window.Hls.isSupported()) {
+          audio.removeAttribute('crossorigin');
+          activeHls = new window.Hls();
+          activeHls.loadSource(url);
+          activeHls.attachMedia(audio);
+          return;
+        }
+      }
+      const useProxy = url.includes('/api/stream');
+      if (useProxy) audio.crossOrigin = 'anonymous';
+      else audio.removeAttribute('crossorigin');
+      audio.src = url;
+    }
 
     async function ensureWebAudioDsp() {
       if (!IS_LOCAL_PROXY) return;
@@ -2379,10 +2663,7 @@
       });
       streamCandidateIdx = 0;
 
-      const useProxy = streamCandidates[0]?.includes('/api/stream');
-      if (useProxy) audio.crossOrigin = 'anonymous';
-      else audio.removeAttribute('crossorigin');
-      audio.src = streamCandidates[0];
+      await attachAudioUrl(streamCandidates[0]);
       if (state.dspEnabled || state.bassMode) await ensureWebAudioDsp();
       try {
         if (audioCtx && audioCtx.state === 'suspended') await audioCtx.resume();
@@ -2411,11 +2692,9 @@
         await playResolvedTrack(state.currentTrack);
         return;
       }
-      if (!audio.src) {
+      if (!audio.src && !activeHls) {
         const url = buildStreamUrl(state.currentTrack.streamUrl);
-        if (url.includes('/api/stream')) audio.crossOrigin = 'anonymous';
-        else audio.removeAttribute('crossorigin');
-        audio.src = url;
+        await attachAudioUrl(url);
       }
       if (state.dspEnabled || state.bassMode) await ensureWebAudioDsp();
       if (audio.paused) {
@@ -2470,6 +2749,7 @@
       const el = document.getElementById('dspPillBtn');
       el.classList.toggle('active', state.dspEnabled);
       el.textContent = state.dspEnabled ? '||| DSP ON' : '||| DSP OFF';
+      syncSettingsUi();
       showToast(state.dspEnabled ? '8K Float 10-Band DSP Engaged' : 'DSP Bypassed');
     }
 
@@ -2480,6 +2760,7 @@
       const el = document.getElementById('bassPillBtn');
       el.classList.toggle('active', state.bassMode);
       el.textContent = state.bassMode ? '≡ BASS HEAVY' : '≡ BASS OFF';
+      syncSettingsUi();
       showToast(state.bassMode ? 'Bass Heavy Boost Active' : 'Bass Boost Off');
     }
 
@@ -2541,6 +2822,20 @@
       document.getElementById('inspDurTime').textContent = durStr;
       document.getElementById('bbDurTime').textContent = durStr;
       updateActiveLyricLine(audio.currentTime * 1000);
+
+      // Seamless Track Sync smooth end-of-track transition
+      if (state.trackSyncEnabled && state.repeatMode !== 2 && audio.duration > state.trackSyncSeconds + 8 && state.queue.length > 1) {
+        const rem = audio.duration - audio.currentTime;
+        const baseVol = Number(document.getElementById('volSlider').value || 0.88);
+        if (rem <= state.trackSyncSeconds && rem > 1.4) {
+          audio.volume = Math.max(0.18, baseVol * (rem / state.trackSyncSeconds));
+        } else if (rem <= 1.4 && !state._syncTriggered) {
+          state._syncTriggered = true;
+          setTimeout(() => { state._syncTriggered = false; audio.volume = baseVol; }, 1200);
+          nextTrack();
+          return;
+        }
+      }
     });
 
     audio.addEventListener('ended', () => {
@@ -2552,9 +2847,7 @@
       if (streamCandidateIdx + 1 < streamCandidates.length) {
         streamCandidateIdx++;
         const nextUrl = streamCandidates[streamCandidateIdx];
-        if (nextUrl.includes('/api/stream')) audio.crossOrigin = 'anonymous';
-        else audio.removeAttribute('crossorigin');
-        audio.src = nextUrl;
+        await attachAudioUrl(nextUrl);
         audio.play().then(() => { state.isPlaying = true; updatePlayIcons(); }).catch(() => {});
         return;
       }
@@ -2635,15 +2928,18 @@
       document.getElementById('searchHeading').textContent = `Results for "${q}"`;
       const spotEl = document.getElementById('searchArtistSpotlight');
       if (spotEl) { spotEl.style.display = 'none'; spotEl.innerHTML = ''; }
+      const albSecEl = document.getElementById('searchAlbumsSection');
+      const albRowEl = document.getElementById('searchAlbumsRow');
+      if (albSecEl) albSecEl.style.display = 'none';
       const listEl = document.getElementById('searchResultsList');
       listEl.innerHTML = `<p style="color:var(--gold);padding:12px;">Searching Swarix catalog for "${esc(q)}"...</p>`;
 
-      const [hitsRaw, artistProf] = await Promise.all([
-        apiSearchSongs(q, 24),
+      const [bundle, artistProf] = await Promise.all([
+        apiSearchBundle(q, 32),
         q.split(/\s+/).length <= 4 ? fetchArtistProfile(q) : Promise.resolve(null)
       ]);
 
-      let hits = [...hitsRaw];
+      let hits = [...(bundle.tracks || [])];
       if (artistProf?.songs?.length) {
         const seenTitles = new Set(hits.map(h => h.title.toLowerCase()));
         artistProf.songs.forEach(s => {
@@ -2672,8 +2968,22 @@
         spotEl.style.display = 'block';
       }
 
+      if (albSecEl && albRowEl && Array.isArray(bundle.albums) && bundle.albums.length > 0) {
+        albRowEl.innerHTML = bundle.albums.map(a => `
+          <div class="song-card-sq" onclick="openAlbumDetails('${escJs(a.id)}','${escJs(a.title)}','${escJs(a.artworkUri || '')}')">
+            <div class="art-sq-box">
+              <img src="${a.artworkUri || safeArtFallback(a.title)}" alt="${esc(a.title)}" onerror="this.onerror=null;this.src='${safeArtFallback(a.title)}'" />
+              <div class="hover-play">▶</div>
+            </div>
+            <div class="card-title">${esc(a.title)}</div>
+            <div class="card-sub">${esc(a.year ? a.year + ' • ' + (a.subtitle || 'Movie') : (a.subtitle || 'Movie Album'))}</div>
+          </div>
+        `).join('');
+        albSecEl.style.display = 'block';
+      }
+
       if (hits.length === 0) {
-        listEl.innerHTML = `<p style="color:var(--text-secondary);padding:12px;">No playable streams found right now. Check connection or try another artist.</p>`;
+        listEl.innerHTML = `<p style="color:var(--text-secondary);padding:12px;">No playable streams found right now. Try clicking a Movie card above or another keyword.</p>`;
         return;
       }
       hits.forEach(h => { state.trackCache[h.id] = h; });
@@ -2688,6 +2998,33 @@
           <button class="icon-btn-sm" onclick="event.stopPropagation(); queueAppendTrack(${escAttr(JSON.stringify(t))})">+</button>
         </div>
       `).join('');
+    }
+
+    async function openAlbumDetails(albumId, title, artworkUri) {
+      switchView('library');
+      const listEl = document.getElementById('libraryTracksList');
+      document.getElementById('libraryHeading').textContent = title || 'Movie Soundtrack';
+      document.getElementById('librarySub').textContent = 'Loading complete movie/album songs...';
+      listEl.innerHTML = `<p style="color:var(--gold);padding:12px;">Loading all tracks from "${esc(title)}"...</p>`;
+      let tracks = [];
+      if (IS_LOCAL_PROXY && albumId) {
+        try {
+          const res = await fetch('/api/album?id=' + encodeURIComponent(albumId) + '&title=' + encodeURIComponent(title || '') + '&quality=' + encodeURIComponent(state.streamQuality || '320'));
+          if (res.ok) {
+            const d = await res.json();
+            tracks = d.tracks || [];
+          }
+        } catch (_) {}
+      }
+      if (!tracks.length) {
+        tracks = await apiSearchSongs(title, 20);
+      }
+      document.getElementById('librarySub').textContent = `Official Movie / Album • ${tracks.length} playable songs`;
+      tracks.forEach(t => {
+        if (!t.artworkUri && artworkUri) t.artworkUri = artworkUri;
+        state.trackCache[t.id] = t;
+      });
+      renderPlaylistRows(listEl, tracks);
     }
 
     function openArtistSearch(artist) {
@@ -3048,13 +3385,172 @@
       toastTimer = setTimeout(() => { el.style.display = 'none'; }, 2400);
     }
 
+    // =========================================================================
+    // SETTINGS & LIVE SCREEN AUTO-UPDATE ENGINE
+    // =========================================================================
+    function syncSettingsUi() {
+      const dspEl = document.getElementById('settingsDspToggle');
+      const bassEl = document.getElementById('settingsBassToggle');
+      const syncEl = document.getElementById('settingsSyncToggle');
+      const syncSlider = document.getElementById('settingsSyncSlider');
+      const syncVal = document.getElementById('settingsSyncVal');
+      const autoUpd = document.getElementById('toggleAutoUpdBtn');
+      if (dspEl) dspEl.classList.toggle('on', state.dspEnabled);
+      if (bassEl) bassEl.classList.toggle('on', state.bassMode);
+      if (syncEl) syncEl.classList.toggle('on', state.trackSyncEnabled);
+      if (syncSlider) syncSlider.value = state.trackSyncSeconds;
+      if (syncVal) syncVal.textContent = state.trackSyncSeconds + 's';
+      if (autoUpd) autoUpd.classList.toggle('on', state.autoCheckUpdates);
+      document.querySelectorAll('#qualityChips .chip').forEach(c => {
+        c.classList.toggle('active', c.dataset.q === state.streamQuality);
+      });
+    }
+
+    function toggleTrackSync() {
+      state.trackSyncEnabled = !state.trackSyncEnabled;
+      localStorage.setItem('swx_track_sync', String(state.trackSyncEnabled));
+      syncSettingsUi();
+      showToast(state.trackSyncEnabled ? 'Seamless Track Sync Enabled' : 'Seamless Track Sync Off');
+    }
+
+    function setTrackSyncSeconds(v) {
+      state.trackSyncSeconds = Math.max(4, Math.min(15, Number(v) || 8));
+      localStorage.setItem('swx_track_sync_sec', String(state.trackSyncSeconds));
+      syncSettingsUi();
+    }
+
+    function setStreamQuality(q, btn) {
+      state.streamQuality = q;
+      localStorage.setItem('swx_quality', q);
+      syncSettingsUi();
+      showToast(`Streaming quality set to ${q} kbps`);
+    }
+
+    function toggleAutoUpdatePref() {
+      state.autoCheckUpdates = !state.autoCheckUpdates;
+      localStorage.setItem('swx_auto_upd', String(state.autoCheckUpdates));
+      syncSettingsUi();
+    }
+
+    function dismissUpdateBanner() {
+      document.getElementById('liveUpdateBanner')?.classList.remove('visible');
+    }
+
+    function onBellUpdateClick() {
+      if (state.updateInfo?.hasUpdate) {
+        switchView('settings');
+        showToast('New Swarix v' + state.updateInfo.latestVersion + ' ready to install!');
+      } else {
+        checkDesktopUpdate(false);
+      }
+    }
+
+    function semverGreater(remote, local) {
+      const r = String(remote || '').replace(/^v/i, '').split('.').map(x => parseInt(x, 10) || 0);
+      const l = String(local || '').replace(/^v/i, '').split('.').map(x => parseInt(x, 10) || 0);
+      const len = Math.max(r.length, l.length);
+      for (let i = 0; i < len; i++) {
+        const rv = r[i] || 0, lv = l[i] || 0;
+        if (rv > lv) return true;
+        if (rv < lv) return false;
+      }
+      return false;
+    }
+
+    async function checkDesktopUpdate(silent = true) {
+      const statusEl = document.getElementById('settingsUpdateStatus');
+      const curEl = document.getElementById('settingsCurrentVer');
+      const logBox = document.getElementById('settingsChangelogBox');
+      if (!silent && statusEl) statusEl.textContent = 'Checking latest Swarix release...';
+
+      let info = null;
+      if (IS_LOCAL_PROXY) {
+        try {
+          const r = await fetch('/api/update/check?cb=' + Date.now());
+          if (r.ok) info = await r.json();
+        } catch (_) {}
+      }
+      if (!info) {
+        try {
+          const r = await fetch('https://raw.githubusercontent.com/RitikkumarAI/swarix/main/docs/version.json?cb=' + Date.now());
+          if (r.ok) {
+            const j = await r.json();
+            const lv = String(j.versionName || state.appVersion).replace(/^v/i, '');
+            info = {
+              currentVersion: state.appVersion,
+              latestVersion: lv,
+              hasUpdate: semverGreater(lv, state.appVersion),
+              releaseTitle: j.releaseTitle || ('Swarix v' + lv),
+              changelog: j.changelog || '',
+              releaseUrl: j.releasePageUrl || 'https://github.com/RitikkumarAI/swarix/releases/latest'
+            };
+          }
+        } catch (_) {}
+      }
+
+      if (!info) {
+        if (!silent && statusEl) statusEl.textContent = 'Unable to reach GitHub right now.';
+        return;
+      }
+      if (info.currentVersion) state.appVersion = info.currentVersion;
+      if (curEl) curEl.textContent = `Swarix v${state.appVersion} (Build ${info.currentBuild || '38'})`;
+      state.updateInfo = info;
+
+      const banner = document.getElementById('liveUpdateBanner');
+      const badge = document.getElementById('navUpdateBadge');
+      const bellDot = document.getElementById('bellDot');
+      if (info.hasUpdate) {
+        if (badge) { badge.textContent = 'v' + info.latestVersion; badge.classList.add('visible'); }
+        if (bellDot) bellDot.style.background = '#1ED760';
+        if (state.autoCheckUpdates && banner) {
+          document.getElementById('bannerUpdTitle').textContent = `New Update Ready: Swarix v${info.latestVersion}`;
+          document.getElementById('bannerUpdSub').textContent = info.releaseTitle || 'New songs, streaming fixes & upgrades';
+          banner.classList.add('visible');
+        }
+        if (statusEl) statusEl.innerHTML = `<span style="color:#1ED760;font-weight:700;">✦ Update Available: Swarix v${esc(info.latestVersion)}</span>`;
+        if (logBox && info.changelog) {
+          logBox.textContent = info.changelog;
+          logBox.style.display = 'block';
+        }
+      } else {
+        badge?.classList.remove('visible');
+        banner?.classList.remove('visible');
+        if (statusEl) statusEl.textContent = `Up to date (Swarix v${state.appVersion} is the latest release)`;
+        if (logBox) logBox.style.display = 'none';
+        if (!silent) showToast(`Swarix v${state.appVersion} is already up to date!`);
+      }
+    }
+
+    async function installDesktopUpdate() {
+      const info = state.updateInfo;
+      if (IS_LOCAL_PROXY && navigator.userAgent.includes('SwarixMac')) {
+        showToast('Downloading & installing latest Swarix for Mac...');
+        const btn = document.getElementById('settingsUpdateBtn');
+        if (btn) { btn.disabled = true; btn.textContent = 'Installing...'; }
+        try {
+          const qs = info ? `?zip=${encodeURIComponent(info.macZipUrl || '')}&dmg=${encodeURIComponent(info.dmgUrl || '')}` : '';
+          const res = await fetch('/api/update/install' + qs);
+          const d = await res.json();
+          showToast(d.message || 'Update processed!');
+          if (btn) { btn.disabled = false; btn.textContent = d.relaunching ? 'Relaunching...' : 'Update Now'; }
+          return;
+        } catch (e) {
+          if (btn) { btn.disabled = false; btn.textContent = 'Update Now'; }
+        }
+      }
+      openDownloadsModal();
+    }
+
     buildHeroWaves();
     initMacWindowChrome();
+    syncSettingsUi();
     renderHomeSections();
     renderSidebarLibrary();
     renderInspectorQueue();
     syncPlayerUiMeta();
     hydrateInitialArtworks();
+    checkDesktopUpdate(true);
+    setInterval(() => { if (state.autoCheckUpdates) checkDesktopUpdate(true); }, 15 * 60 * 1000);
     if (location.protocol === 'https:' && 'serviceWorker' in navigator) {
       navigator.serviceWorker.register('sw.js').catch(() => {});
     }

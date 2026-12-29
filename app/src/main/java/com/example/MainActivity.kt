@@ -16,18 +16,37 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -211,9 +230,28 @@ fun SwarixApp(mainViewModel: MainViewModel) {
     val durationMs by mainViewModel.durationMs.collectAsStateWithLifecycle()
 
     val availableUpdate by mainViewModel.availableUpdate.collectAsStateWithLifecycle()
+    val discoveredUpdate by mainViewModel.discoveredUpdate.collectAsStateWithLifecycle()
     val isDownloadingUpdate by mainViewModel.isDownloadingUpdate.collectAsStateWithLifecycle()
     val updateDownloadProgress by mainViewModel.updateDownloadProgress.collectAsStateWithLifecycle()
     val context = androidx.compose.ui.platform.LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                mainViewModel.checkForAppUpdatesIfStale()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(15 * 60 * 1000L)
+            mainViewModel.checkForAppUpdatesIfStale()
+        }
+    }
 
     var showVoiceCommandSheet by remember { mutableStateOf(false) }
     var requestedVoiceMood by remember { mutableStateOf<String?>(null) }
@@ -428,6 +466,7 @@ fun SwarixApp(mainViewModel: MainViewModel) {
                         recentlyPlayed = recentlyPlayed,
                         onlineResults = mainViewModel.onlineSearchResults.collectAsStateWithLifecycle().value,
                         onlinePlaylists = mainViewModel.onlineSearchPlaylists.collectAsStateWithLifecycle().value,
+                        onlineAlbums = mainViewModel.onlineSearchAlbums.collectAsStateWithLifecycle().value,
                         isSearchingOnline = mainViewModel.isSearchingOnline.collectAsStateWithLifecycle().value,
                         userProfile = userTasteProfile,
                         personalizationEnabled = personalizationEnabled,
@@ -446,6 +485,9 @@ fun SwarixApp(mainViewModel: MainViewModel) {
                         },
                         onRemotePlaylistClick = { bundle ->
                             mainViewModel.openRemotePlaylist(bundle)
+                        },
+                        onOnlineAlbumClick = { album ->
+                            mainViewModel.openSearchAlbum(album)
                         },
                         onFavoriteToggle = { mainViewModel.toggleFavorite(it) },
                         onSavePlaylist = { title, songs ->
@@ -736,6 +778,70 @@ fun SwarixApp(mainViewModel: MainViewModel) {
                             }
                         }
                 )
+            }
+
+            // Floating Live Screen Update Banner whenever a newer Swarix release is detected
+            val bannerUpdate = discoveredUpdate
+            if (bannerUpdate != null && availableUpdate == null && activeSubScreen == SubScreen.NONE) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color(0xFF191A21).copy(alpha = 0.96f),
+                    border = BorderStroke(1.dp, colors.primaryAccent.copy(alpha = 0.65f)),
+                    shadowElevation = 8.dp,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding()
+                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                        .fillMaxWidth()
+                        .clickable { mainViewModel.reopenUpdateDialog() }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.SystemUpdate,
+                                contentDescription = "Update",
+                                tint = colors.primaryAccent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Swarix v${bannerUpdate.latestVersion} Ready",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "Tap to update immediately",
+                                    color = colors.primaryAccent,
+                                    fontSize = 11.sp,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(99.dp),
+                            color = colors.primaryAccent
+                        ) {
+                            Text(
+                                text = "Update",
+                                color = Color(0xFF111216),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+                }
             }
 
             // Sub Screens with Expressive Slide & Fade Transitions

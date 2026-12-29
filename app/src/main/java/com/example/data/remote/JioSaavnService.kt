@@ -97,6 +97,8 @@ object JioSaavnService {
     @Volatile private var portraitCacheFile: File? = null
     @Volatile private var portraitSaveJob: Job? = null
     @Volatile private var portraitInitialized = false
+    @Volatile private var scClientId: String = ""
+    @Volatile private var scClientTsMs: Long = 0L
 
     fun initPortraitCache(context: android.content.Context) {
         if (portraitInitialized) return
@@ -236,7 +238,8 @@ object JioSaavnService {
             val cleanQKey = normSongDedupKey(q)
             if (cleanQKey.isNotEmpty() && cleanTitleKey == cleanQKey) score += 120
             else if (title.contains(q)) score += 80
-            if (song.artist.lowercase().contains(q) || album == q) score += 45
+            if (song.artist.lowercase().contains(q) || album == q) score += 75
+            else if (album.isNotBlank() && album.contains(q)) score += 55
             val hay = "$title ${song.artist.lowercase()} $album"
             val matchedWords = q.split(Regex("\\s+")).count { it.length >= 2 && hay.contains(it) }
             score += matchedWords * 12
@@ -338,8 +341,13 @@ object JioSaavnService {
     }
 
     suspend fun searchSongs(query: String, limit: Int = 80, page: Int = 1): List<SongEntity> = withContext(Dispatchers.IO) {
-        val cleanQ = query.trim()
-        if (cleanQ.isBlank()) return@withContext emptyList()
+        val rawQ = query.trim()
+        if (rawQ.isBlank()) return@withContext emptyList()
+        val cleanQ = if (rawQ.any { it in '\u0900'..'\u097F' }) {
+            com.example.core.search.SwarixElasticVectorSearchEngine.transliterateDevanagariToRoman(rawQ).ifBlank { rawQ }
+        } else {
+            rawQ
+        }
 
         val cacheKey = "${cleanQ.lowercase()}_${limit}_$page"
         searchCache[cacheKey]?.let { cached ->
@@ -362,6 +370,8 @@ object JioSaavnService {
             }
         }
 
+        val curatedExtra = curatedExpandedQueries(rawQ)
+
         coroutineScope {
             val primaryP1Deferred = async { fetchPrimaryResults(cleanQ, cleanQ, minOf(limit, 50), page) }
             val page2Deferred = if (limit > 25 && page == 1) {
@@ -373,10 +383,21 @@ object JioSaavnService {
             val audiusDeferred = if (page == 1) {
                 async { fetchAudiusTracks(cleanQ, limit = 12) }
             } else null
+            val soundCloudDeferred = if (page == 1) {
+                async { fetchSoundCloudTracks(curatedExtra.third.firstOrNull() ?: cleanQ, limit = 6) }
+            } else null
+            val curatedDeferred = if (page == 1 && curatedExtra.first.isNotEmpty()) {
+                async {
+                    curatedExtra.first.take(4).flatMap { sq ->
+                        fetchPrimaryResults(sq, cleanQ, 12, 1)
+                    }
+                }
+            } else null
 
             addUnique(primaryP1Deferred.await())
             page2Deferred?.await()?.let { addUnique(it) }
             albumDeferred?.await()?.let { addUnique(it) }
+            curatedDeferred?.await()?.let { addUnique(it) }
 
             // Apple/iTunes bridge fallback when direct JioSaavn search yields few tracks
             if (bestByTitleKey.size < 18 && page == 1) {
@@ -393,7 +414,10 @@ object JioSaavnService {
                 addUnique(itunesGlobalDeferred.await())
             }
 
-            // Append Audius indie/electronic/remix full-length tracks if needed or complementary
+            // Include full-length SoundCloud tracks (>90s AAC HLS) & Audius tracks
+            soundCloudDeferred?.await()?.let { scList ->
+                if (scList.isNotEmpty()) addUnique(scList)
+            }
             audiusDeferred?.await()?.let { audiusList ->
                 if (bestByTitleKey.size < limit) {
                     addUnique(audiusList)
@@ -655,34 +679,267 @@ object JioSaavnService {
         return songs
     }
 
+    private fun curatedExpandedQueries(rawQuery: String): Triple<List<String>, List<String>, List<String>> {
+        val roman = if (rawQuery.any { it in '\u0900'..'\u097F' }) {
+            com.example.core.search.SwarixElasticVectorSearchEngine.transliterateDevanagariToRoman(rawQuery)
+        } else {
+            rawQuery
+        }
+        val q = "$rawQuery $roman".lowercase()
+        val songs = mutableListOf<String>()
+        val movies = mutableListOf<String>()
+        val sc = mutableListOf<String>()
+
+        if (q.contains("yadon se duri") || q.contains("yaadon se doori") ||
+            q.contains("duri behtar") || q.contains("doori behtar") ||
+            q.contains("teri yadon se") || q.contains("teri yaadon se")
+        ) {
+            songs += listOf("Teri Yaadon Se Doori Behtar Hai", "Blood Money")
+            sc += listOf("Teri Yaadon Se Blood Money", "Teri Yaadon Se Mustafa Zahid")
+            movies += "Blood Money"
+        }
+        if (q.contains("jo tere sang") || q.contains("sang kate") || q.contains("sang kaate") || q.contains("kate raten")) {
+            songs += listOf("Jo Tere Sang Kaati Raatein", "Blood Money")
+            sc += listOf("Jo Tere Sang Blood Money", "Jo Tere Sang Mustafa Zahid")
+            movies += "Blood Money"
+        }
+        if (q.contains("blood money") || q.contains("kunal khemu") || q.contains("kunal kemmu") || q.contains("amrita puri")) {
+            songs += listOf("Chaahat Blood Money", "Gunaah Unplugged Blood Money", "Arzoo Blood Money", "Jiya Dhadak Kalyug", "Kinna Sona Bhaag Johnny")
+            sc += listOf("Teri Yaadon Se Blood Money", "Jo Tere Sang Blood Money", "Gunaah Blood Money Mustafa Zahid")
+            movies += listOf("Blood Money", "Kalyug", "Bhaag Johnny")
+        }
+        if (q.contains("pranay") || q.contains("rijia")) {
+            songs += listOf("Maine Khud Ko Ragini MMS 2", "Get Ready To Fight", "Tere Bina Main Hu Hi Nahi")
+            sc += listOf("Teri Yaadon Se Mustafa Zahid Pranay M Rijia")
+            movies += listOf("Blood Money", "Ragini MMS 2")
+        }
+        if (q.contains("mustafa zahid")) {
+            songs += listOf("Toh Phir Aao Awarapan", "Tera Mera Rishta Awarapan", "Maine Khud Ko Ragini MMS 2", "Gunaah Blood Money")
+            sc += listOf("Teri Yaadon Se Blood Money", "Jo Tere Sang Blood Money", "Hum Jee Lenge Murder 3", "Bhula Dena Mustafa Zahid")
+            movies += listOf("Blood Money", "Awarapan", "Murder 3")
+        }
+        if (q.contains("horror") || q.contains("bhoot") || q.contains("ghost") ||
+            q.contains("daraw") || q.contains("haunted") || q.contains("vikram bhatt") || q.contains("vishesh")
+        ) {
+            movies += listOf(
+                "Raaz", "Raaz Reboot", "Raaz 3", "1920", "1920 Evil Returns",
+                "1920 London", "1921", "Haunted", "Creature 3D", "Murder 2",
+                "Murder 3", "Alone", "Ek Thi Daayan", "Ragini MMS 2", "Khamoshiyan",
+                "Jannat 2", "Hate Story 2", "Hate Story 3", "Stree 2", "Bhool Bhulaiyaa 2", "Munjya"
+            )
+            songs += listOf("Lo Maan Liya Raaz Reboot", "Apnaa Mujhe Tu Lagaa 1920", "Uska Hi Banana 1920", "Hale Dil Murder 2", "Tum Ho Mera Pyar Haunted")
+        }
+        if (q.contains("romantic") || q.contains("love") || q.contains("pyar") || q.contains("ishq")) {
+            movies += listOf("Aashiqui 2", "Blood Money", "Awarapan", "1920 Evil Returns", "Ek Villain", "Kabir Singh")
+            songs += listOf("Arijit Singh Romantic", "Atif Aslam Romantic", "Mustafa Zahid", "Mithoon")
+        }
+        if (q.contains("punjabi")) {
+            movies += listOf("Punjabi Top 50", "Making Memories Karan Aujla", "Moosetape Sidhu Moose Wala", "Saroor Arjan Dhillon")
+            songs += listOf("Karan Aujla", "Sidhu Moose Wala", "Diljit Dosanjh", "Arjan Dhillon", "Babbu Maan", "Hustinder", "Shubh", "Talwiinder")
+        }
+        return Triple(songs.distinct(), movies.distinct(), sc.distinct())
+    }
+
+    private fun resolveSoundCloudClientId(): String {
+        val now = System.currentTimeMillis()
+        if (scClientId.isNotBlank() && (now - scClientTsMs) < 6 * 3600_000L) return scClientId
+        return try {
+            val htmlReq = Request.Builder()
+                .url("https://soundcloud.com/search?q=music")
+                .addHeader("User-Agent", CHROME_UA)
+                .build()
+            val html = client.newCall(htmlReq).execute().use { if (it.isSuccessful) it.body?.string().orEmpty() else "" }
+            val jsMatches = Regex("https://a-v2\\.sndcdn\\.com/assets/[0-9a-zA-Z\\-]+\\.js").findAll(html).toList()
+            val cidRe = Regex("client_id:\"([a-zA-Z0-9]{32})\"")
+            for (m in jsMatches.takeLast(3).reversed()) {
+                val jsBody = client.newCall(Request.Builder().url(m.value).build()).execute().use {
+                    if (it.isSuccessful) it.body?.string().orEmpty() else ""
+                }
+                val found = cidRe.find(jsBody)?.groupValues?.getOrNull(1).orEmpty()
+                if (found.isNotBlank()) {
+                    scClientId = found
+                    scClientTsMs = now
+                    return found
+                }
+            }
+            ""
+        } catch (e: Exception) {
+            Log.w(TAG, "SoundCloud client_id resolve failed: ${e.message}")
+            ""
+        }
+    }
+
+    private fun resolveSoundCloudPlayUrl(transcodingUrl: String): String {
+        val clean = transcodingUrl.removePrefix("sc_transcode://").trim()
+        if (clean.isBlank()) return ""
+        val cid = resolveSoundCloudClientId()
+        if (cid.isBlank()) return ""
+        return try {
+            val sep = if (clean.contains("?")) "&" else "?"
+            val req = Request.Builder().url("$clean${sep}client_id=$cid").build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return ""
+                val json = parseCleanJsonObject(resp.body?.string().orEmpty()) ?: return ""
+                json.optString("url", "").trim()
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "SoundCloud stream resolve failed: ${e.message}")
+            ""
+        }
+    }
+
+    private fun fetchSoundCloudTracks(query: String, limit: Int = 6): List<SongEntity> {
+        val cid = resolveSoundCloudClientId()
+        if (cid.isBlank()) return emptyList()
+        val out = mutableListOf<SongEntity>()
+        try {
+            val enc = URLEncoder.encode(query, "UTF-8")
+            val req = Request.Builder()
+                .url("https://api-v2.soundcloud.com/search/tracks?q=$enc&client_id=$cid&limit=${maxOf(limit, 8)}")
+                .addHeader("Accept", "application/json")
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return emptyList()
+                val json = parseCleanJsonObject(resp.body?.string().orEmpty()) ?: return emptyList()
+                val col = json.optJSONArray("collection") ?: return emptyList()
+                for (i in 0 until col.length()) {
+                    val item = col.optJSONObject(i) ?: continue
+                    val durMs = item.optLong("duration", 0L)
+                    if (durMs < 90_000L) continue // Full songs only (>90s)
+                    val id = item.optString("id", "").trim()
+                    val title = cleanHtml(item.optString("title", ""))
+                    if (id.isBlank() || title.isBlank()) continue
+                    val user = item.optJSONObject("user")
+                    val artist = cleanHtml(user?.optString("username", "").orEmpty()).ifBlank { "Artist" }
+                    val transcodings = item.optJSONObject("media")?.optJSONArray("transcodings") ?: continue
+                    var pickedUrl = ""
+                    var progUrl = ""
+                    var hlsMp4Url = ""
+                    for (j in 0 until transcodings.length()) {
+                        val tr = transcodings.optJSONObject(j) ?: continue
+                        val tUrl = tr.optString("url", "")
+                        val fmt = tr.optJSONObject("format")
+                        val proto = fmt?.optString("protocol", "")
+                        val mime = fmt?.optString("mime_type", "") ?: ""
+                        if (proto == "progressive" && progUrl.isBlank()) progUrl = tUrl
+                        if (proto == "hls" && mime.contains("mp4") && hlsMp4Url.isBlank()) hlsMp4Url = tUrl
+                        if (pickedUrl.isBlank()) pickedUrl = tUrl
+                    }
+                    val bestTranscode = progUrl.ifBlank { hlsMp4Url.ifBlank { pickedUrl } }
+                    if (bestTranscode.isBlank()) continue
+
+                    val rawArt = item.optString("artwork_url", "")
+                        .ifBlank { user?.optString("avatar_url", "").orEmpty() }
+                        .replace("-large", "-t500x500")
+                    val plays = (item.optLong("playback_count", 1000L) / 1000L).toInt().coerceIn(0, 50_000)
+
+                    out.add(
+                        SongEntity(
+                            id = "sc_$id",
+                            title = title,
+                            artist = artist,
+                            album = query,
+                            durationMs = durMs,
+                            contentUri = "sc_transcode://$bestTranscode",
+                            artworkUri = rawArt,
+                            genre = "Bollywood",
+                            mood = inferMoodFromQuery(query),
+                            lyrics = "Full stream: $title by $artist",
+                            isFavorite = false,
+                            playCount = plays,
+                            dateAdded = System.currentTimeMillis() - (i * 1000L),
+                            isLocal = false,
+                            language = "Hindi",
+                            subgenre = "Streaming",
+                            releaseYear = null,
+                            isAvailable = true
+                        )
+                    )
+                    if (out.size >= limit) break
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "SoundCloud search failed for '$query': ${e.message}")
+        }
+        return out
+    }
+
+    suspend fun searchMovieAlbums(query: String, limit: Int = 8): List<RemoteArtistAlbum> = withContext(Dispatchers.IO) {
+        val raw = query.trim()
+        if (raw.isBlank()) return@withContext emptyList()
+        val cleanQ = if (raw.any { it in '\u0900'..'\u097F' }) {
+            com.example.core.search.SwarixElasticVectorSearchEngine.transliterateDevanagariToRoman(raw).ifBlank { raw }
+        } else {
+            raw
+        }
+        val extra = curatedExpandedQueries(raw)
+        val targets = (listOf(cleanQ) + extra.second).distinct().take(6)
+        val albums = mutableListOf<RemoteArtistAlbum>()
+        val seenIds = mutableSetOf<String>()
+
+        for (t in targets) {
+            try {
+                val enc = URLEncoder.encode(t, "UTF-8")
+                val url = "$BASE_URL?__call=search.getAlbumResults&q=$enc&_format=json&_marker=0&api_version=4&ctx=android&n=5&p=1"
+                client.newCall(Request.Builder().url(url).build()).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use
+                    val json = parseCleanJsonObject(resp.body?.string().orEmpty()) ?: return@use
+                    val results = json.optJSONArray("results") ?: return@use
+                    for (i in 0 until minOf(results.length(), 4)) {
+                        val aObj = results.optJSONObject(i) ?: continue
+                        val aid = aObj.optString("id", "").trim()
+                        val aTitle = cleanHtml(aObj.optString("title", ""))
+                        if (aid.isBlank() || aTitle.isBlank() || !seenIds.add(aid)) continue
+                        if (isGenericCompilationAlbum(aTitle) && albums.isNotEmpty()) continue
+                        val aArt = upgradePortraitResolution(aObj.optString("image", ""))
+                        val tracks = if (albums.size < 3) fetchAlbumDetailsPublic(aid, aTitle) else emptyList()
+                        albums.add(RemoteArtistAlbum(aid, aTitle, aArt, tracks))
+                        if (albums.size >= limit) break
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Movie album search failed for '$t': ${e.message}")
+            }
+            if (albums.size >= limit) break
+        }
+        albums
+    }
+
+    fun fetchAlbumDetailsPublic(albumId: String, contextQuery: String): List<SongEntity> {
+        val base = fetchAlbumDetailsById(albumId, contextQuery).toMutableList()
+        if (contextQuery.isNotBlank() && base.size < 5) {
+            val extraJio = fetchPrimaryResults(contextQuery, contextQuery, 15, 1)
+                .filter { it.album.contains(contextQuery, ignoreCase = true) || it.title.contains(contextQuery, ignoreCase = true) }
+            val extraSc = if (base.size <= 3 || contextQuery.contains("blood money", ignoreCase = true) || contextQuery.contains("awarapan", ignoreCase = true)) {
+                fetchSoundCloudTracks("$contextQuery full song", limit = 6)
+            } else emptyList()
+            val seen = base.map { normSongDedupKey(it.title) }.toMutableSet()
+            for (cand in (extraJio + extraSc)) {
+                val k = normSongDedupKey(cand.title)
+                if (k.isNotBlank() && seen.add(k)) base.add(cand)
+            }
+        }
+        return base
+    }
+
     private fun fetchAlbumMatchingTracks(query: String): List<SongEntity> {
         val tracks = mutableListOf<SongEntity>()
         try {
             val encoded = URLEncoder.encode(query, "UTF-8")
-            val albumSearchUrl = "$BASE_URL?__call=search.getAlbumResults&q=$encoded&_format=json&_marker=0&api_version=4&ctx=android&n=3&p=1"
+            val albumSearchUrl = "$BASE_URL?__call=search.getAlbumResults&q=$encoded&_format=json&_marker=0&api_version=4&ctx=android&n=4&p=1"
             val req = Request.Builder().url(albumSearchUrl).build()
             val albumIds = mutableListOf<String>()
             client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return emptyList()
                 val json = parseCleanJsonObject(resp.body?.string().orEmpty()) ?: return emptyList()
                 val results = json.optJSONArray("results") ?: return emptyList()
-                for (i in 0 until minOf(results.length(), 2)) {
+                for (i in 0 until minOf(results.length(), 3)) {
                     val albumId = results.optJSONObject(i)?.optString("id", "").orEmpty()
                     if (albumId.isNotBlank()) albumIds.add(albumId)
                 }
             }
             for (albumId in albumIds) {
-                val detailUrl = "$BASE_URL?__call=content.getAlbumDetails&_format=json&_marker=0&api_version=4&ctx=android&albumid=$albumId"
-                val detailReq = Request.Builder().url(detailUrl).build()
-                client.newCall(detailReq).execute().use { dResp ->
-                    if (!dResp.isSuccessful) return@use
-                    val dJson = parseCleanJsonObject(dResp.body?.string().orEmpty()) ?: return@use
-                    val listArr = dJson.optJSONArray("list") ?: return@use
-                    for (j in 0 until listArr.length()) {
-                        val sItem = listArr.optJSONObject(j) ?: continue
-                        parsePrimarySongItem(sItem, query, j)?.let { tracks.add(it) }
-                    }
-                }
+                tracks.addAll(fetchAlbumDetailsById(albumId, query))
             }
         } catch (e: Exception) {
             Log.w(TAG, "Album fallback search failed for '$query': ${e.message}")
@@ -726,6 +983,13 @@ object JioSaavnService {
         }
 
         fun addSongUnique(song: SongEntity) {
+            val tl = song.title.lowercase()
+            if (cleanName.equals("Mustafa Zahid", ignoreCase = true) &&
+                (tl.contains("mustafa mustafa") ||
+                    (song.language.equals("tamil", ignoreCase = true) && !matchesArtistCredit(song.artist, "Mustafa Zahid")))
+            ) {
+                return
+            }
             val tKey = normTitleKey(song.title)
             val key = tKey.ifBlank { song.id }
             val existing = bestSongsByTitle[key]
@@ -734,11 +998,19 @@ object JioSaavnService {
             }
         }
 
+        val curated = curatedExpandedQueries(cleanName)
+
         coroutineScope {
             val jioArtistDeferred = async { findBestJioSaavnArtist(cleanName) }
             val iTunesTracksDeferred = async { fetchItunesArtistTracks(cleanName, limit = 80) }
             val iTunesAlbumsDeferred = async { fetchItunesArtistAlbums(cleanName, limit = 25) }
             val publicPlaylistsDeferred = async { fetchArtistPublicPlaylists(cleanName) }
+            val curatedDeferred = async {
+                val extraSongs = curated.first.take(6).map { sq -> async { fetchPrimaryResults(sq, sq, 12, 1) } }.awaitAll().flatten()
+                val scExtra = curated.third.take(4).map { scq -> async { fetchSoundCloudTracks(scq, limit = 6) } }.awaitAll().flatten()
+                val movieAlbums = curated.second.take(3).map { mv -> async { searchMovieAlbums(mv, limit = 2) } }.awaitAll().flatten()
+                Triple(extraSongs, scExtra, movieAlbums)
+            }
             val directP1Deferred = async {
                 fetchPrimaryResults(cleanName, cleanName, 40, 1)
                     .filter { matchesArtistCredit(it.artist, cleanName) }
@@ -773,6 +1045,16 @@ object JioSaavnService {
             val publicPlaylists = publicPlaylistsDeferred.await()
             playlistsList.addAll(publicPlaylists)
             publicPlaylists.flatMap { it.tracks }.forEach { addSongUnique(it) }
+
+            val (extraCuratedSongs, extraScSongs, extraMovieAlbums) = curatedDeferred.await()
+            extraCuratedSongs.forEach { addSongUnique(it) }
+            extraScSongs.forEach { addSongUnique(it) }
+            for (ma in extraMovieAlbums) {
+                if (albumsList.none { it.title.equals(ma.title, ignoreCase = true) }) {
+                    albumsList.add(ma)
+                }
+                ma.tracks.forEach { addSongUnique(it) }
+            }
 
             // Bridge iTunes verified tracks (handles masked Indian artists & Global Spotify/Apple stars)
             val iTunesTracks = iTunesTracksDeferred.await()
@@ -858,6 +1140,16 @@ object JioSaavnService {
      */
     suspend fun resolvePlayableSong(song: com.example.core.model.Song): com.example.core.model.Song = withContext(Dispatchers.IO) {
         if (song.isLocal) return@withContext song
+        if (song.id.startsWith("sc_") || song.contentUri.startsWith("sc_transcode://")) {
+            val scUrl = if (song.contentUri.startsWith("sc_transcode://")) {
+                resolveSoundCloudPlayUrl(song.contentUri)
+            } else {
+                song.contentUri
+            }
+            if (scUrl.isNotBlank()) {
+                return@withContext song.copy(contentUri = scUrl, isAvailable = true)
+            }
+        }
         val needsUpgrade = song.id.startsWith("itunes_") ||
             song.contentUri.contains("audio-ssl.itunes.apple.com") ||
             song.contentUri.isBlank()
@@ -965,7 +1257,25 @@ object JioSaavnService {
             )
         }
 
-        // Secondary full-length fallback: Audius verified streaming catalog
+        // Secondary full-length fallbacks: SoundCloud AAC & Audius verified streaming catalog
+        val scMatch = fetchSoundCloudTracks(queryWithArtist, limit = 4).firstOrNull { cand ->
+            val normCand = cand.title.lowercase().replace(Regex("[^\\p{L}\\p{N}]"), "")
+            cand.durationMs >= 90_000L && (normCand.contains(normItunesTitle) || normItunesTitle.length >= 4 && normCand.contains(normItunesTitle.take(6)))
+        }
+        if (scMatch != null) {
+            val scStream = resolveSoundCloudPlayUrl(scMatch.contentUri)
+            if (scStream.isNotBlank()) {
+                return scMatch.copy(
+                    contentUri = scStream,
+                    title = itunesSong.title.ifBlank { scMatch.title },
+                    artist = itunesSong.artist.ifBlank { scMatch.artist },
+                    album = itunesSong.album.ifBlank { scMatch.album },
+                    artworkUri = itunesSong.artworkUri.ifBlank { scMatch.artworkUri },
+                    isAvailable = true
+                )
+            }
+        }
+
         val audiusMatch = fetchAudiusTracks(queryWithArtist, limit = 6).firstOrNull { cand ->
             val normCand = cand.title.lowercase().replace(Regex("[^\\p{L}\\p{N}]"), "")
             cand.durationMs >= 60_000L && (normCand == normItunesTitle || (normItunesTitle.length >= 4 && normCand.contains(normItunesTitle)))
@@ -1768,8 +2078,14 @@ object JioSaavnService {
      * then resolves each matching track into a full 320kbps playable JioSaavn/Audius SongEntity.
      */
     suspend fun searchByLyricsOnline(query: String, maxSongs: Int = 6): List<SongEntity> = withContext(Dispatchers.IO) {
-        val clean = query.trim()
+        val raw = query.trim()
+        val clean = if (raw.any { it in '\u0900'..'\u097F' }) {
+            com.example.core.search.SwarixElasticVectorSearchEngine.transliterateDevanagariToRoman(raw).ifBlank { raw }
+        } else {
+            raw
+        }
         if (clean.length < 4) return@withContext emptyList()
+        val curated = curatedExpandedQueries(raw)
         val encoded = URLEncoder.encode(clean, "UTF-8")
         val url = "https://lrclib.net/api/search?q=$encoded"
         val req = Request.Builder()
@@ -1787,46 +2103,61 @@ object JioSaavnService {
             emptyList()
         }
 
-        if (lrcMatches.isEmpty()) return@withContext emptyList()
-
-        coroutineScope {
-            lrcMatches.take(maxSongs.coerceIn(1, 8)).mapIndexed { idx, lrc ->
-                async {
-                    val seedEntity = SongEntity(
-                        id = "lrc_${lrc.trackName.hashCode()}_${lrc.artistName.hashCode()}_$idx",
-                        title = lrc.trackName,
-                        artist = lrc.artistName,
-                        album = lrc.albumName,
-                        durationMs = lrc.durationMs,
-                        contentUri = "",
-                        artworkUri = "",
-                        genre = "Lyrics Match",
-                        mood = "Chill",
-                        lyrics = lrc.lyricsText,
-                        isFavorite = false,
-                        playCount = 0,
-                        dateAdded = System.currentTimeMillis(),
-                        isLocal = false,
-                        language = "Hindi",
-                        subgenre = "Lyrics Search",
-                        releaseYear = null,
-                        isAvailable = true
-                    )
-                    val resolved = resolveSingleItunesTrackToJioSaavn(seedEntity)
-                    if (resolved.contentUri.isNotBlank() && resolved.isAvailable) {
-                        resolved.copy(
-                            lyrics = if (lrc.matchedSnippet.isNotBlank()) {
-                                "${lrc.matchedSnippet}\n${lrc.lyricsText}"
-                            } else {
-                                lrc.lyricsText
-                            }
-                        )
-                    } else {
-                        null
-                    }
-                }
-            }.awaitAll().filterNotNull().distinctBy { it.id }
+        val fallbackList = if (lrcMatches.size < 2 && (curated.first.isNotEmpty() || curated.third.isNotEmpty())) {
+            coroutineScope {
+                val jSongs = curated.first.take(3).map { q1 -> async { fetchPrimaryResults(q1, clean, 6, 1) } }.awaitAll().flatten()
+                val scSongs = curated.third.take(3).map { q2 -> async { fetchSoundCloudTracks(q2, limit = 4) } }.awaitAll().flatten()
+                jSongs + scSongs
+            }
+        } else {
+            emptyList()
         }
+
+        if (lrcMatches.isEmpty() && fallbackList.isEmpty()) return@withContext emptyList()
+
+        val resolvedLrc = if (lrcMatches.isNotEmpty()) {
+            coroutineScope {
+                lrcMatches.take(maxSongs.coerceIn(1, 8)).mapIndexed { idx, lrc ->
+                    async {
+                        val seedEntity = SongEntity(
+                            id = "lrc_${lrc.trackName.hashCode()}_${lrc.artistName.hashCode()}_$idx",
+                            title = lrc.trackName,
+                            artist = lrc.artistName,
+                            album = lrc.albumName,
+                            durationMs = lrc.durationMs,
+                            contentUri = "",
+                            artworkUri = "",
+                            genre = "Lyrics Match",
+                            mood = "Chill",
+                            lyrics = lrc.lyricsText,
+                            isFavorite = false,
+                            playCount = 0,
+                            dateAdded = System.currentTimeMillis(),
+                            isLocal = false,
+                            language = "Hindi",
+                            subgenre = "Lyrics Search",
+                            releaseYear = null,
+                            isAvailable = true
+                        )
+                        val resolved = resolveSingleItunesTrackToJioSaavn(seedEntity)
+                        if (resolved.contentUri.isNotBlank() && resolved.isAvailable) {
+                            resolved.copy(
+                                lyrics = if (lrc.matchedSnippet.isNotBlank()) {
+                                    "${lrc.matchedSnippet}\n${lrc.lyricsText}"
+                                } else {
+                                    lrc.lyricsText
+                                }
+                            )
+                        } else {
+                            null
+                        }
+                    }
+                }.awaitAll().filterNotNull()
+            }
+        } else {
+            emptyList()
+        }
+        (resolvedLrc + fallbackList).distinctBy { normSongDedupKey(it.title).ifBlank { it.id } }
     }
 }
 

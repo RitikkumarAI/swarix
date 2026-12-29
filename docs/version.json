@@ -1,8 +1,8 @@
 {
-  "versionCode": 37,
-  "versionName": "3.16",
-  "releaseTitle": "Swarix v3.16 – Smooth Mac Desktop Streaming, Complete Bollywood Catalog, Authentic OST Covers & Verified Singer Portraits",
-  "changelog": "1. Mac Desktop Smoothness & Zero-Error Streaming: Replaced synchronous MP4 buffering with live URLSessionDataDelegate streaming + HTTP Range support, fixed window drag hijacking over seek/volume/EQ sliders, added IPv4-prioritized JioSaavn DNS to eliminate 4s stalls, removed dead saavn.dev mirror, and added bitrate step-down fallback\n2. Popular Bollywood & Classic Playback Singers Catalog: Expanded ArtistCatalogRegistry & Desktop Spotlight with 21+ iconic singers/composers (Abhijeet, Hariharan, S.P. Balasubrahmanyam, Lucky Ali, A.R. Rahman, Sachet-Parampara, Jasleen Royal, Shankar-Ehsaan-Loy, Kavita Seth, etc.)\n3. Authentic Album Artwork & Verified Singer Portraits: Added compilation-spam filtering so original film OST / single covers win over 'Best Of / Collection' covers, and enforced true artist face portraits (/artists/_500x500 & exact-name Deezer 1000x1000) across Search & Artist rows",
-  "apkUrl": "https://github.com/RitikkumarAI/swarix/releases/download/v3.16/swarix.apk",
-  "releasePageUrl": "https://github.com/RitikkumarAI/swarix/releases/tag/v3.16"
+  "versionCode": 38,
+  "versionName": "3.17",
+  "releaseTitle": "Swarix v3.17 – Desktop Settings, Instant Live Auto-Updates, Devanagari Lyric Search & Horror/Punjabi/Romantic Catalog",
+  "changelog": "1. Mac & Desktop Settings + Instant Live Update Notifications: Added full Settings panel on Mac/Desktop mirroring Mobile (8K DSP, Bass Heavy, Seamless Track Sync toggle + overlap slider, Bitrate 320/160/96, Auto-Update banner toggle, multi-OS downloads, and 1-click live Mac updater) + live screen-top update notifications on both Mac & Android\n2. Missing Songs, Actors, Horror Movies & Punjabi Expansion: Added Devanagari lyric transliteration + SoundCloud full-length AAC/.m3u8 Media3 HLS streaming so 'तेरी यादों से दूरी बेहतर है' (Teri Yaadon Se - Blood Money) & 'जो तेरे संग काटे रातें' (Jo Tere Sang - Blood Money) play cleanly\n3. Clickable Movie & Album Cards in Search: Searching by movie name (Blood Money, 1920, Raaz, Horror Movies, Kunal Khemu, Mustafa Zahid, Pranay M. Rijia, Punjabi hits) now returns direct clickable Movie/Album cards opening all soundtrack tracks",
+  "apkUrl": "https://github.com/RitikkumarAI/swarix/releases/download/v3.17/swarix.apk",
+  "releasePageUrl": "https://github.com/RitikkumarAI/swarix/releases/tag/v3.17"
 }

@@ -535,4 +535,65 @@ class SwarixStabilityAndAudioThemeTest {
             assertEquals("Query '$query' should resolve to '$expected'", expected, resolved?.name)
         }
     }
+
+    @Test
+    fun `devanagari lyric transliteration normalizes Hindi queries into searchable Roman tokens`() {
+        val t1 = com.example.core.search.SwarixElasticVectorSearchEngine
+            .transliterateDevanagariToRoman("तेरी यादों से दूरी बेहतर है")
+            .lowercase()
+        val t2 = com.example.core.search.SwarixElasticVectorSearchEngine
+            .transliterateDevanagariToRoman("जो तेरे संग काटे रातें")
+            .lowercase()
+
+        assertTrue("Expected Devanagari removed in '$t1'", t1.none { it in '\u0900'..'\u097F' })
+        assertTrue("Expected 'teri' and 'se' in '$t1'", t1.contains("teri") && t1.contains("se"))
+        assertTrue("Expected 'jo', 'tere', 'sang' in '$t2'", t2.contains("jo") && t2.contains("tere") && t2.contains("sang"))
+    }
+
+    @Test
+    fun `artist catalog registry resolves Pranay M Rijia and Punjabi legends accurately`() {
+        val cases = listOf(
+            "pranay rijia" to "Pranay M. Rijia",
+            "mustafa zahid" to "Mustafa Zahid",
+            "arjan dhillon" to "Arjan Dhillon",
+            "chamkila" to "Amar Singh Chamkila",
+            "jeet ganguly" to "Jeet Gannguli"
+        )
+        for ((query, expected) in cases) {
+            val resolved = com.example.core.catalog.ArtistCatalogRegistry.findExactOrCloseArtist(query)
+            assertEquals("Query '$query' should resolve to '$expected'", expected, resolved?.name)
+        }
+    }
+
+    @Test
+    fun `albumAuthenticityScore rewards matching movie soundtrack albums over generic collections`() {
+        val movieTrack = com.example.data.local.SongEntity(
+            id = "sc_bm_1",
+            title = "Teri Yaadon Se",
+            artist = "Mustafa Zahid, Pranay M. Rijia",
+            album = "Blood Money",
+            durationMs = 297_000L,
+            contentUri = "https://cf-hls-media.sndcdn.com/playlist/test.m3u8",
+            artworkUri = "https://i1.sndcdn.com/artworks-test-t500x500.jpg",
+            genre = "Bollywood",
+            mood = "Romantic",
+            lyrics = "",
+            isFavorite = false,
+            playCount = 500_000,
+            dateAdded = 1700000000000L,
+            isLocal = false
+        )
+        val nonAlbumComp = movieTrack.copy(
+            id = "comp_bm_2",
+            album = "Sad Hits Collection Vol 4",
+            playCount = 900_000
+        )
+
+        val movieScore = com.example.data.remote.JioSaavnService.albumAuthenticityScore(movieTrack, "Blood Money")
+        val compScore = com.example.data.remote.JioSaavnService.albumAuthenticityScore(nonAlbumComp, "Blood Money")
+        assertTrue(
+            "Movie soundtrack ($movieScore) must strictly outscore compilation album ($compScore)",
+            movieScore > compScore + 80
+        )
+    }
 }

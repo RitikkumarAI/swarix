@@ -166,6 +166,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _playlistSongs.value = bundle.tracks
         _activeSubScreen.value = SubScreen.PLAYLIST_DETAIL
     }
+
+    fun openSearchAlbum(album: com.example.data.repository.ArtistAlbumItem) {
+        val albumPlaylist = Playlist(
+            id = -2000L - kotlin.math.abs(album.id.hashCode() % 10000),
+            name = album.title,
+            description = "Movie / Album • ${if (album.tracks.isNotEmpty()) "${album.tracks.size} tracks" else "Loading movie tracks..."}",
+            coverUri = album.artworkUri,
+            trackCount = album.tracks.size
+        )
+        _selectedPlaylist.value = albumPlaylist
+        _playlistSongs.value = album.tracks
+        _activeSubScreen.value = SubScreen.PLAYLIST_DETAIL
+        if (album.tracks.size < 3) {
+            viewModelScope.launch {
+                val fetched = repository.fetchAlbumById(album.id, album.title)
+                if (fetched.isNotEmpty()) {
+                    val merged = (album.tracks + fetched).distinctBy {
+                        it.title.lowercase().replace(Regex("[^\\p{L}\\p{N}]"), "").ifBlank { it.id }
+                    }
+                    _playlistSongs.value = merged
+                    _selectedPlaylist.value = albumPlaylist.copy(
+                        description = "Movie / Album • ${merged.size} tracks",
+                        trackCount = merged.size
+                    )
+                }
+            }
+        }
+    }
     private val friendRepository = MockFriendActivityRepository()
     val preferences = SwarixPreferences(application)
     val aiCacheDataStore = com.example.data.preferences.AiMetadataCacheDataStore(application)
@@ -850,6 +878,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _onlineSearchPlaylists = MutableStateFlow<List<com.example.data.repository.ArtistPlaylistBundle>>(emptyList())
     val onlineSearchPlaylists: StateFlow<List<com.example.data.repository.ArtistPlaylistBundle>> = _onlineSearchPlaylists.asStateFlow()
 
+    private val _onlineSearchAlbums = MutableStateFlow<List<com.example.data.repository.ArtistAlbumItem>>(emptyList())
+    val onlineSearchAlbums: StateFlow<List<com.example.data.repository.ArtistAlbumItem>> = _onlineSearchAlbums.asStateFlow()
+
     private val _isSearchingOnline = MutableStateFlow(false)
     val isSearchingOnline: StateFlow<Boolean> = _isSearchingOnline.asStateFlow()
 
@@ -867,6 +898,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     val detailed = repository.searchOnlineDetailed(trimmed)
                     _onlineSearchResults.value = detailed.songs
                     _onlineSearchPlaylists.value = detailed.playlists
+                    _onlineSearchAlbums.value = detailed.albums
                 } catch (e: Exception) {
                     Log.e("MainViewModel", "Online search failed", e)
                 } finally {
@@ -876,6 +908,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             _onlineSearchResults.value = emptyList()
             _onlineSearchPlaylists.value = emptyList()
+            _onlineSearchAlbums.value = emptyList()
             _isSearchingOnline.value = false
         }
     }
@@ -952,13 +985,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun playSong(song: Song, customQueue: List<Song>? = null, sourceOverride: String? = null) {
         val sanitizedQueue = customQueue?.filter { item ->
             item.isLocal || (item.contentUri.isNotBlank() &&
+                !item.contentUri.startsWith("sc_transcode://") &&
                 !item.contentUri.contains("audio-ssl.itunes.apple.com") &&
                 !item.contentUri.contains("preview.saavncdn.com"))
         }?.ifEmpty { null }
 
-        // Lazily upgrade iTunes/Apple bridge or unresolved online tracks to full-length streams on tap
+        // Lazily upgrade iTunes/Apple bridge, SoundCloud transcoding tokens, or unresolved online tracks on tap
         if (song.id.startsWith("itunes_") ||
             song.id.startsWith("apple_") ||
+            song.id.startsWith("sc_") ||
+            song.contentUri.startsWith("sc_transcode://") ||
             song.contentUri.contains("audio-ssl.itunes.apple.com") ||
             song.contentUri.contains("preview.saavncdn.com") ||
             (!song.isLocal && song.contentUri.isBlank())
@@ -1092,18 +1128,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _availableUpdate = MutableStateFlow<AppUpdateInfo?>(null)
     val availableUpdate: StateFlow<AppUpdateInfo?> = _availableUpdate.asStateFlow()
 
+    private val _discoveredUpdate = MutableStateFlow<AppUpdateInfo?>(null)
+    val discoveredUpdate: StateFlow<AppUpdateInfo?> = _discoveredUpdate.asStateFlow()
+
     private val _isDownloadingUpdate = MutableStateFlow(false)
     val isDownloadingUpdate: StateFlow<Boolean> = _isDownloadingUpdate.asStateFlow()
 
     private val _updateDownloadProgress = MutableStateFlow(0f)
     val updateDownloadProgress: StateFlow<Float> = _updateDownloadProgress.asStateFlow()
 
+    @Volatile
+    private var lastUpdateCheckMs = 0L
+
     fun dismissUpdateDialog() {
         _availableUpdate.value = null
     }
 
+    fun reopenUpdateDialog() {
+        _discoveredUpdate.value?.let { _availableUpdate.value = it }
+    }
+
+    fun checkForAppUpdatesIfStale() {
+        val now = System.currentTimeMillis()
+        if (now - lastUpdateCheckMs < 120_000L) return
+        checkForAppUpdates(isManual = false, context = null)
+    }
+
     fun startUpdate(context: Context) {
-        val info = _availableUpdate.value ?: return
+        val info = _availableUpdate.value ?: _discoveredUpdate.value ?: return
+        _availableUpdate.value = info
         viewModelScope.launch {
             _isDownloadingUpdate.value = true
             _updateDownloadProgress.value = 0f
@@ -1119,6 +1172,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun checkForAppUpdates(isManual: Boolean = false, context: Context? = null) {
+        lastUpdateCheckMs = System.currentTimeMillis()
         if (isManual && context != null) {
             try {
                 android.widget.Toast.makeText(context, "Checking for latest Swarix update...", android.widget.Toast.LENGTH_SHORT).show()
@@ -1128,7 +1182,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val info = AppUpdateManager.checkForUpdate(BuildConfig.VERSION_NAME)
                 if (info != null && info.hasUpdate) {
-                    _availableUpdate.value = info
+                    val prevVer = _discoveredUpdate.value?.latestVersion
+                    _discoveredUpdate.value = info
+                    if (isManual || prevVer != info.latestVersion) {
+                        _availableUpdate.value = info
+                    }
                 } else if (isManual && context != null) {
                     withContext(Dispatchers.Main) {
                         try {

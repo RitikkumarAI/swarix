@@ -642,7 +642,8 @@ class PlayerManager private constructor(private val context: Context) {
         val cacheManager = LocalStorageCacheManager.getInstance(context)
         val cachedUri = cacheManager.getCachedFileUri(song.id)
         val remoteOrLocalUri = if (selectedQualityUri.contains("audio-ssl.itunes.apple.com") ||
-            selectedQualityUri.contains("preview.saavncdn.com")
+            selectedQualityUri.contains("preview.saavncdn.com") ||
+            selectedQualityUri.startsWith("sc_transcode://")
         ) {
             Uri.EMPTY
         } else if (selectedQualityUri.isNotBlank()) {
@@ -651,12 +652,15 @@ class PlayerManager private constructor(private val context: Context) {
             Uri.EMPTY
         }
         val finalUri = cachedUri ?: remoteOrLocalUri
-
-        return MediaItem.Builder()
+        val uriStr = finalUri.toString().lowercase()
+        val builder = MediaItem.Builder()
             .setMediaId(song.id)
             .setUri(finalUri)
             .setMediaMetadata(mediaMetadata)
-            .build()
+        if (finalUri != Uri.EMPTY && (uriStr.contains(".m3u8") || uriStr.contains("soundcloud.cloud"))) {
+            builder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
+        }
+        return builder.build()
     }
 
     private fun fetchAndAttachArtworkBitmap(song: Song) {

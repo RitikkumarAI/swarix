@@ -71,8 +71,72 @@ object SwarixElasticVectorSearchEngine {
     private val NON_ALNUM_RE = Regex("[^\\p{L}\\p{N}\\s]")
     private val DOUBLE_CHAR_RE = Regex("(.)\\1+")
 
+    fun transliterateDevanagariToRoman(input: String): String {
+        if (!input.any { it in '\u0900'..'\u097F' }) return input
+        val indep = mapOf(
+            'अ' to "a", 'आ' to "aa", 'इ' to "i", 'ई' to "ee", 'उ' to "u", 'ऊ' to "oo",
+            'ऋ' to "ri", 'ए' to "e", 'ऐ' to "ai", 'ओ' to "o", 'औ' to "au"
+        )
+        val cons = mapOf(
+            'क' to "k", 'ख' to "kh", 'ग' to "g", 'घ' to "gh", 'ङ' to "n",
+            'च' to "ch", 'छ' to "chh", 'ज' to "j", 'झ' to "jh", 'ञ' to "n",
+            'ट' to "t", 'ठ' to "th", 'ड' to "d", 'ढ' to "dh", 'ण' to "n",
+            'त' to "t", 'थ' to "th", 'द' to "d", 'ध' to "dh", 'न' to "n", 'ऩ' to "n",
+            'प' to "p", 'फ' to "ph", 'ब' to "b", 'भ' to "bh", 'म' to "m",
+            'य' to "y", 'र' to "r", 'ऱ' to "r", 'ल' to "l", 'ळ' to "l", 'व' to "v",
+            'श' to "sh", 'ष' to "sh", 'स' to "s", 'ह' to "h",
+            '\u0958' to "q", '\u0959' to "kh", '\u095A' to "gh", '\u095B' to "z",
+            '\u095C' to "r", '\u095D' to "rh", '\u095E' to "f", '\u095F' to "y"
+        )
+        val nuktaCons = mapOf('क' to "q", 'ख' to "kh", 'ग' to "gh", 'ज' to "z", 'ड' to "r", 'ढ' to "rh", 'फ' to "f")
+        val matras = mapOf(
+            'ा' to "a", 'ि' to "i", 'ी' to "i", 'ु' to "u", 'ू' to "u",
+            'ृ' to "ri", 'े' to "e", 'ै' to "ai", 'ो' to "o", 'ौ' to "au"
+        )
+        val sb = StringBuilder()
+        var i = 0
+        while (i < input.length) {
+            val ch = input[i]
+            when {
+                ch == '\u094D' || ch == '\u093C' -> i++
+                ch == '\u0902' || ch == '\u0901' -> { sb.append('n'); i++ }
+                ch == '\u0903' -> { sb.append('h'); i++ }
+                indep.containsKey(ch) -> { sb.append(indep[ch]); i++ }
+                cons.containsKey(ch) -> {
+                    var base = cons[ch]!!
+                    var nextIdx = i + 1
+                    if (nextIdx < input.length && input[nextIdx] == '\u093C') {
+                        base = nuktaCons[ch] ?: base
+                        nextIdx++
+                    }
+                    if (nextIdx < input.length && input[nextIdx] == '\u094D') {
+                        sb.append(base)
+                        i = nextIdx + 1
+                    } else if (nextIdx < input.length && matras.containsKey(input[nextIdx])) {
+                        sb.append(base).append(matras[input[nextIdx]])
+                        i = nextIdx + 1
+                    } else {
+                        val atWordEnd = nextIdx >= input.length || input[nextIdx] !in '\u0900'..'\u097F'
+                        sb.append(base)
+                        if (!atWordEnd) sb.append('a')
+                        i = nextIdx
+                    }
+                }
+                ch in '\u0966'..'\u096F' -> { sb.append((ch.code - 0x0966)); i++ }
+                ch !in '\u0900'..'\u097F' -> { sb.append(ch); i++ }
+                else -> i++
+            }
+        }
+        return sb.toString().replace(WHITESPACE_RE, " ").trim()
+    }
+
     fun normalize(text: String): String {
-        return text.lowercase()
+        val romanized = if (text.any { it in '\u0900'..'\u097F' }) {
+            transliterateDevanagariToRoman(text)
+        } else {
+            text
+        }
+        return romanized.lowercase()
             .replace(NON_ALNUM_RE, " ")
             .replace(WHITESPACE_RE, " ")
             .trim()

@@ -30,6 +30,8 @@ import com.example.data.local.SongEntity
 import com.example.data.local.UserDislikedSongEntity
 import com.example.data.local.UserLikedSongEntity
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
@@ -61,7 +63,8 @@ data class ArtistCatalogBundle(
 
 data class OnlineSearchBundle(
     val songs: List<Song>,
-    val playlists: List<ArtistPlaylistBundle> = emptyList()
+    val playlists: List<ArtistPlaylistBundle> = emptyList(),
+    val albums: List<ArtistAlbumItem> = emptyList()
 )
 
 class MusicRepository(
@@ -455,81 +458,113 @@ class MusicRepository(
     suspend fun searchOnlineDetailed(query: String): OnlineSearchBundle {
         return withContext(Dispatchers.IO) {
             val clean = query.trim()
-            if (clean.isBlank()) return@withContext OnlineSearchBundle(emptyList(), emptyList())
+            if (clean.isBlank()) return@withContext OnlineSearchBundle(emptyList(), emptyList(), emptyList())
 
-            val lower = clean.lowercase()
-            val matchedArtist = com.example.core.catalog.ArtistCatalogRegistry.findExactOrCloseArtist(clean)
-            if (matchedArtist != null) {
-                val bundle = fetchArtistCompleteCatalog(matchedArtist.name, maxSongs = 100)
-                if (bundle.songs.isNotEmpty()) {
-                    val artistTokens = matchedArtist.name.lowercase().split(" ").filter { it.length >= 3 }
-                    val extraSongHits = com.example.data.remote.JioSaavnService.searchSongs(clean, limit = 40)
-                        .map { it.toDomain() }
-                        .filter { cand ->
-                            val credit = cand.artist.lowercase()
-                            credit.contains(matchedArtist.name.lowercase()) ||
-                                (artistTokens.isNotEmpty() && artistTokens.all { credit.contains(it) })
+            coroutineScope {
+                val movieAlbumsDeferred = async {
+                    com.example.data.remote.JioSaavnService.searchMovieAlbums(clean, limit = 8).map { alb ->
+                        ArtistAlbumItem(
+                            id = alb.id,
+                            title = alb.title,
+                            artworkUri = alb.artworkUri,
+                            tracks = alb.tracks.map { it.toDomain() }
+                        )
+                    }
+                }
+
+                val lower = clean.lowercase()
+                val matchedArtist = com.example.core.catalog.ArtistCatalogRegistry.findExactOrCloseArtist(clean)
+                if (matchedArtist != null) {
+                    val bundle = fetchArtistCompleteCatalog(matchedArtist.name, maxSongs = 100)
+                    if (bundle.songs.isNotEmpty()) {
+                        val artistTokens = matchedArtist.name.lowercase().split(" ").filter { it.length >= 3 }
+                        val extraSongHits = com.example.data.remote.JioSaavnService.searchSongs(clean, limit = 40)
+                            .map { it.toDomain() }
+                            .filter { cand ->
+                                val credit = cand.artist.lowercase()
+                                credit.contains(matchedArtist.name.lowercase()) ||
+                                    (artistTokens.isNotEmpty() && artistTokens.all { credit.contains(it) })
+                            }
+                        val merged = (bundle.songs + extraSongHits).distinctBy { it.id }
+                        val extraAlbums = movieAlbumsDeferred.await()
+                        val mergedAlbums = (bundle.albums + extraAlbums).distinctBy {
+                            it.id.ifBlank { it.title.lowercase() }
                         }
-                    val merged = (bundle.songs + extraSongHits).distinctBy { it.id }
-                    return@withContext OnlineSearchBundle(merged, bundle.playlists)
+                        return@coroutineScope OnlineSearchBundle(merged, bundle.playlists, mergedAlbums)
+                    }
                 }
-            }
 
-            val isChartQuery = lower.contains("top 50") || lower.contains("chart") ||
-                lower.contains("spotify") || lower.contains("apple music") ||
-                lower.contains("viral hits") || lower.contains("new releases") ||
-                lower.contains("global top") || lower.contains("india top")
-            if (isChartQuery) {
-                val chartEntities = com.example.data.remote.JioSaavnService.searchChartCatalog(clean, limit = 70)
-                if (chartEntities.isNotEmpty()) {
-                    val directExtras = com.example.data.remote.JioSaavnService.searchSongs(clean, limit = 50)
-                    val combinedChart = (directExtras + chartEntities).distinctBy { it.id }
-                    return@withContext OnlineSearchBundle(combinedChart.map { it.toDomain() }, emptyList())
+                val isChartQuery = lower.contains("top 50") || lower.contains("chart") ||
+                    lower.contains("spotify") || lower.contains("apple music") ||
+                    lower.contains("viral hits") || lower.contains("new releases") ||
+                    lower.contains("global top") || lower.contains("india top")
+                if (isChartQuery) {
+                    val chartEntities = com.example.data.remote.JioSaavnService.searchChartCatalog(clean, limit = 70)
+                    if (chartEntities.isNotEmpty()) {
+                        val directExtras = com.example.data.remote.JioSaavnService.searchSongs(clean, limit = 50)
+                        val combinedChart = (directExtras + chartEntities).distinctBy { it.id }
+                        val albums = movieAlbumsDeferred.await()
+                        return@coroutineScope OnlineSearchBundle(combinedChart.map { it.toDomain() }, emptyList(), albums)
+                    }
                 }
-            }
 
-            val entities = com.example.data.remote.JioSaavnService.searchSongs(clean, limit = 100).toMutableList()
-            val wordCount = clean.split(Regex("\\s+")).filter { it.isNotBlank() }.size
+                val entities = com.example.data.remote.JioSaavnService.searchSongs(clean, limit = 100).toMutableList()
+                val wordCount = clean.split(Regex("\\s+")).filter { it.isNotBlank() }.size
 
-            // Automatic spell correction retry when raw query has typos
-            val spellCorrected = com.example.core.search.SwarixElasticVectorSearchEngine.suggestCorrection(clean, emptyList())
-            if (spellCorrected != null && !spellCorrected.equals(clean, ignoreCase = true) && entities.size < 20) {
-                val correctedArtist = com.example.core.catalog.ArtistCatalogRegistry.findExactOrCloseArtist(spellCorrected)
-                val correctedHits = if (correctedArtist != null) {
-                    fetchArtistCompleteCatalog(correctedArtist.name, maxSongs = 60).songs.map { it.toEntity() }
-                } else {
-                    com.example.data.remote.JioSaavnService.searchSongs(spellCorrected, limit = 50)
-                }
-                entities.addAll(correctedHits.filter { extra -> entities.none { it.id == extra.id } })
-            }
-
-            // Online lyrics resolution via LRCLIB -> full JioSaavn stream when query looks like a lyric line or returns sparse hits
-            val existingById = entities.associateBy { it.id }.toMutableMap()
-            if (wordCount >= 3 || entities.size < 12) {
-                val lyricResolved = com.example.data.remote.JioSaavnService.searchByLyricsOnline(clean, maxSongs = 6)
-                for (lrcSong in lyricResolved) {
-                    val cur = existingById[lrcSong.id]
-                    if (cur != null) {
-                        existingById[lrcSong.id] = cur.copy(lyrics = lrcSong.lyrics)
+                // Automatic spell correction retry when raw query has typos
+                val spellCorrected = com.example.core.search.SwarixElasticVectorSearchEngine.suggestCorrection(clean, emptyList())
+                if (spellCorrected != null && !spellCorrected.equals(clean, ignoreCase = true) && entities.size < 20) {
+                    val correctedArtist = com.example.core.catalog.ArtistCatalogRegistry.findExactOrCloseArtist(spellCorrected)
+                    val correctedHits = if (correctedArtist != null) {
+                        fetchArtistCompleteCatalog(correctedArtist.name, maxSongs = 60).songs.map { it.toEntity() }
                     } else {
-                        existingById[lrcSong.id] = lrcSong
-                        entities.add(0, lrcSong)
+                        com.example.data.remote.JioSaavnService.searchSongs(spellCorrected, limit = 50)
                     }
+                    entities.addAll(correctedHits.filter { extra -> entities.none { it.id == extra.id } })
                 }
-            }
 
-            if (entities.size < 25 && !lower.contains("song")) {
-                val expandedQuery = "$clean songs"
-                val extraHits = com.example.data.remote.JioSaavnService.searchSongs(expandedQuery, limit = 50)
-                extraHits.forEach { extra ->
-                    if (!existingById.containsKey(extra.id)) {
-                        existingById[extra.id] = extra
-                        entities.add(extra)
+                // Online lyrics resolution via LRCLIB -> full JioSaavn stream when query looks like a lyric line or returns sparse hits
+                val existingById = entities.associateBy { it.id }.toMutableMap()
+                if (wordCount >= 3 || entities.size < 12) {
+                    val lyricResolved = com.example.data.remote.JioSaavnService.searchByLyricsOnline(clean, maxSongs = 6)
+                    for (lrcSong in lyricResolved) {
+                        val cur = existingById[lrcSong.id]
+                        if (cur != null) {
+                            existingById[lrcSong.id] = cur.copy(lyrics = lrcSong.lyrics)
+                        } else {
+                            existingById[lrcSong.id] = lrcSong
+                            entities.add(0, lrcSong)
+                        }
                     }
                 }
+
+                if (entities.size < 25 && !lower.contains("song")) {
+                    val expandedQuery = "$clean songs"
+                    val extraHits = com.example.data.remote.JioSaavnService.searchSongs(expandedQuery, limit = 50)
+                    extraHits.forEach { extra ->
+                        if (!existingById.containsKey(extra.id)) {
+                            existingById[extra.id] = extra
+                            entities.add(extra)
+                        }
+                    }
+                }
+                val movieAlbums = movieAlbumsDeferred.await()
+                movieAlbums.flatMap { it.tracks }.forEach { mTrack ->
+                    val ent = mTrack.toEntity()
+                    if (!existingById.containsKey(ent.id)) {
+                        existingById[ent.id] = ent
+                        entities.add(ent)
+                    }
+                }
+                val finalSongs = entities.distinctBy { it.id }.map { existingById[it.id]?.toDomain() ?: it.toDomain() }
+                OnlineSearchBundle(finalSongs, emptyList(), movieAlbums)
             }
-            val finalSongs = entities.distinctBy { it.id }.map { existingById[it.id]?.toDomain() ?: it.toDomain() }
-            OnlineSearchBundle(finalSongs, emptyList())
+        }
+    }
+
+    suspend fun fetchAlbumById(albumId: String, title: String): List<Song> {
+        return withContext(Dispatchers.IO) {
+            com.example.data.remote.JioSaavnService.fetchAlbumDetailsPublic(albumId, title).map { it.toDomain() }
         }
     }
 
